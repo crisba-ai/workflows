@@ -9,6 +9,8 @@ borran ni se mueven (ver [`CONTRIBUTING.md`](CONTRIBUTING.md#versiones)).
 
 ## [Sin publicar]
 
+## v0.1.0 (2026-12-28)
+
 Primera versión.
 
 ### Added
