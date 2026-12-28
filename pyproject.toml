@@ -20,7 +20,7 @@ dev = [
   "types-pyyaml>=6.0",
 ]
 # No se instala: acciones/uv lee su version de uv.lock.
-ci = ["uv>=0.13.14"]
+ci = ["uv>=0.14.0"]
 
 [tool.uv]
 package = false
