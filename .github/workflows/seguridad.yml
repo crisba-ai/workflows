@@ -1,0 +1,40 @@
+# Reutilizable: secretos en todo el historial de git, y los workflows del repo.
+# Un solo job, y no uno por herramienta: cada job arranca una maquina, y en un
+# repo privado se cobra por minutos enteros.
+
+name: Seguridad
+
+on:
+  workflow_call:
+    inputs:
+      carpetas:
+        description: >-
+          Carpetas que tienen workflows, separadas por espacios. La raiz es "."
+        type: string
+        default: "."
+
+permissions: {}
+
+jobs:
+  resultado:
+    name: Resultado
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # los secretos se buscan en TODOS los commits
+          persist-credentials: false
+
+      - name: Secretos en todo el historial
+        uses: $/acciones/secretos
+
+      # Aunque lo de arriba falle: asi el PR muestra de una vez todo lo que hay
+      # que arreglar.
+      - name: Los workflows, correctos y seguros
+        if: ${{ !cancelled() }}
+        uses: $/acciones/validar-workflows
+        with:
+          carpetas: ${{ inputs.carpetas }}

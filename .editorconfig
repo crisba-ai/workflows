@@ -1,0 +1,17 @@
+# Lo mismo en cualquier editor: UTF-8, saltos de linea LF, un salto al final
+# y sin espacios sobrantes (pre-commit lo comprueba igual).
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{yml,yaml,json,toml,md}]
+indent_size = 2
+
+[*.sh]
+indent_size = 2

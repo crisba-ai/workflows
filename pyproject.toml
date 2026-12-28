@@ -1,0 +1,109 @@
+# Este repo no es un paquete: aqui solo se declaran las herramientas con las que
+# se comprueba, y la version de uv que usan los repos que lo llaman.
+
+[project]
+name = "workflows"
+version = "0"
+description = "CI comun: workflows reutilizables de GitHub Actions"
+readme = "README.md"
+# puertas.py corre con el Python de los runners (3.12), sin instalar nada.
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "mypy>=2.4",
+  "pre-commit>=4.7",
+  "pytest>=9.2",
+  "pyyaml>=6.0",
+  "ruff>=0.17",
+  "types-pyyaml>=6.0",
+]
+# No se instala: acciones/uv lee su version de uv.lock.
+ci = ["uv>=0.13.14"]
+
+[tool.uv]
+package = false
+# Solo versiones publicadas hace al menos 7 dias: una comprometida se suele
+# detectar y retirar antes.
+exclude-newer = "7 days"
+
+# ---------------------------------------------------------------- ruff
+
+[tool.ruff]
+line-length = 100
+force-exclude = true
+
+[tool.ruff.lint]
+# Todas las reglas. La que estorbe se quita aqui, con su motivo, y no con un
+# noqa suelto en el codigo.
+select = ["ALL"]
+ignore = [
+  "COM812", # la coma final la decide el formateador
+  "CPY001", # el copyright esta en LICENSE, no en la cabecera de cada archivo
+  # "todo" es una palabra en espanol, no una tarea pendiente.
+  "TD",
+  "FIX002",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+  "S101",    # assert es como se comprueba en pytest
+  "PLR2004", # los numeros de una prueba son el dato, no numeros magicos
+  "D1",      # cada prueba se explica con su nombre
+  "INP001",  # las pruebas no son un paquete
+  "S603",    # lanzan los scripts con argumentos fijos, sin shell
+  "S607",
+]
+"scripts/**" = [
+  "T201",   # un script le habla a quien lo corre: print
+  "S603",   # lanza herramientas con argumentos fijos, sin shell
+  "S607",   # ... que busca en el PATH del entorno de uv
+  "INP001", # los scripts no son un paquete
+]
+"acciones/**" = [
+  "T201",
+  "S603",
+  "S607",
+  "INP001",
+  "S310", # las direcciones se arman siempre con https://
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+# ---------------------------------------------------------------- mypy
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["acciones", "scripts", "tests"]
+mypy_path = "acciones/puertas:tests"
+warn_unreachable = true
+enable_error_code = [
+  "deprecated",
+  "ignore-without-code",
+  "possibly-undefined",
+  "redundant-expr",
+  "truthy-bool",
+]
+
+# ---------------------------------------------------------------- pytest
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["acciones/puertas", "tests"]
+markers = [
+  "contenedores: usa Docker y las imagenes de herramientas/Dockerfile; la corre la CI",
+]
+addopts = [
+  "--import-mode=importlib",
+  "--strict-markers",
+  "--strict-config",
+  "-ra",
+  "-m",
+  "not contenedores",
+]
+xfail_strict = true
+filterwarnings = ["error"]

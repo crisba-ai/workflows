@@ -1,0 +1,77 @@
+# Controles locales ANTES de cada commit (los activa scripts/instalar-hooks.sh).
+#
+# gitleaks es la pieza clave: detiene un secreto antes de que salga de la
+# maquina. La CI repite la busqueda sobre todo el historial.
+#
+# Los repos de hooks van fijados por SHA, con la version en el comentario.
+# Los sube Dependabot (.github/dependabot.yml).
+minimum_pre_commit_version: "4.0.0"
+default_install_hook_types: [pre-commit, commit-msg]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c # frozen: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+        args: ["--assume-in-merge"]
+      - id: check-case-conflict
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: ["--maxkb=512"]
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  # shellcheck revisa los scripts de shell (errores de comillas, variables sin
+  # definir...).
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: a6564f5d57444e123433a5c9af733e3975c77229 # frozen: v0.11.0.1-1
+    hooks:
+      - id: shellcheck
+
+  - repo: local
+    hooks:
+      # ruff, en la version del lock (la misma que usa scripts/check.py).
+      - id: ruff-format
+        name: formato con ruff
+        entry: uv run --frozen ruff format
+        language: system
+        types_or: [python, pyi]
+      - id: ruff-check
+        name: ruff, con arreglos automaticos
+        entry: uv run --frozen ruff check --fix
+        language: system
+        types_or: [python, pyi]
+
+      # Red de seguridad propia: impide commitear un .env en claro aunque
+      # alguien lo fuerce con 'git add -f'.
+      - id: sin-env-en-claro
+        name: el .env en claro no se versiona
+        # OJO: sin dos puntos seguidos de espacio dentro del valor, o YAML
+        # lo lee como el inicio de otra clave.
+        entry: bash -c 'if git diff --cached --name-only | grep -qE "(^|/)\.env(\.[^/]*)?$"; then echo "BLOQUEADO - no se versiona un .env en claro"; exit 1; fi'
+        language: system
+        pass_filenames: false
+
+      # Las imagenes van por version y digest: una etiqueta sola se puede mover
+      # sin que nadie lo vea. Falla con cualquier FROM que no sea
+      # nombre:version@sha256:<64 hex>.
+      - id: imagenes-con-digest
+        name: cada FROM con version y digest
+        language: pygrep
+        entry: '(?i)^\s*FROM\s+(?:--platform=\S+\s+)?+(?!\S+:[^\s@]+@sha256:[0-9a-f]{64}(\s|$))\S'
+        files: (^|/)Dockerfile[^/]*$
+
+      # Ningun commit acredita a una IA como autora: la ayuda se registra con
+      # 'Assisted-by:', que no se bloquea. Mira el mensaje del commit.
+      - id: sin-credito-ia
+        name: el mensaje no acredita a una IA como autora
+        language: pygrep
+        entry: '(?i)(^co-authored-by:.*\b(claude|anthropic|openai|chatgpt|copilot|gemini|cursor|devin)\b|generated (with|by) \[?(claude|chatgpt|copilot|gemini|cursor)|noreply@anthropic\.com)'
+        stages: [commit-msg]

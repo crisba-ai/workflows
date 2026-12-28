@@ -1,0 +1,9 @@
+name: Secretos
+description: Busca secretos en todo el historial de git con gitleaks.
+
+runs:
+  using: composite
+  steps:
+    - name: gitleaks
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/secretos.sh"

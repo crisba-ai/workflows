@@ -1,0 +1,10 @@
+# actionlint 1.7.12 aun no conoce "$/", la forma que recomienda GitHub para usar
+# una accion o un workflow del propio repo
+# (https://github.com/rhysd/actionlint/issues/711). Se calla solo eso: que lo
+# llamado exista y reciba sus entradas lo comprueba tests/test_contrato.py.
+# Quitarlo cuando actionlint lo entienda.
+paths:
+  .github/workflows/*.yml:
+    ignore:
+      - '^specifying action "\$/acciones/[a-z-]+" in invalid format because ref is missing'
+      - '^reusable workflow call "\$/\.github/workflows/[a-z-]+\.yml" at "uses" is not following the format'

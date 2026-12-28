@@ -1,0 +1,11 @@
+# Decisiones
+
+Lo que ya se decidió sobre este repo, una decisión por archivo, en formato
+[MADR](https://adr.github.io/madr/). Una decisión no se reabre sin evidencia nueva; si
+cambia, se escribe otra que la sustituye y la vieja pasa a «Sustituida por NNNN».
+
+| N.º | Decisión | Fecha |
+|---|---|---|
+| [0001](0001-un-repo-publico.md) | La CI común, en un repo público | 2026-12-28 |
+| [0002](0002-cada-workflow-acaba-en-resultado.md) | Cada *workflow* acaba en un *job* `Resultado` | 2026-12-28 |
+| [0003](0003-escaneres-encerrados.md) | Los escáneres, en su contenedor y sin red | 2026-12-28 |

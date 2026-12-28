@@ -1,0 +1,11 @@
+name: uv
+description: Instala uv en la version que fija el uv.lock de este repo.
+
+runs:
+  using: composite
+  steps:
+    # La version va en uv.lock, y no escrita aqui, para que Dependabot la suba como
+    # una dependencia mas, con sus 7 dias de espera.
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version-file: ${{ github.action_path }}/../../uv.lock

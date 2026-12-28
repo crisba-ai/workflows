@@ -1,0 +1,28 @@
+# Reutilizable: las puertas de cada PR (acciones/puertas/puertas.py), con lo
+# propio de cada repo en su .github/puertas.toml.
+#
+# Quien lo llama lo hace en pull_request, con "edited" entre los tipos: cambiar
+# el titulo o la descripcion del PR tiene que volver a pasar las puertas.
+
+name: Puertas del PR
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  resultado:
+    name: Resultado
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # el diff y los commits del PR, contra main
+          persist-credentials: false
+
+      - name: Las puertas
+        uses: $/acciones/puertas

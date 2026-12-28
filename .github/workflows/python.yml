@@ -1,0 +1,61 @@
+# Reutilizable: la puerta local de un proyecto Python, en x64 y en arm64.
+#
+# Espera del repo que lo llama un uv.lock al dia y scripts/check.py, la misma
+# puerta que corre cada persona en su maquina: si alli pasa, aqui pasa.
+
+name: Python
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  puerta:
+    name: Puerta local en ${{ matrix.arquitectura }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arquitectura: x64
+            runner: ubuntu-24.04
+          - arquitectura: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # hay puertas que miran el historial o las etiquetas
+          persist-credentials: false
+
+      - name: uv, en la version de este repo
+        uses: $/acciones/uv
+
+      # --locked: si uv.lock no cuadra con pyproject.toml, falla en vez de
+      # reescribirlo. La CI usa exactamente las versiones del lock.
+      - name: Dependencias del lock
+        run: uv sync --locked
+
+      - name: La puerta local
+        run: uv run --frozen scripts/check.py
+
+  # El check que se exige en main (docs/decisiones/0002). Con always(): si la
+  # puerta falla, GitHub se saltaria este job, y un check saltado cuenta como
+  # bueno.
+  resultado:
+    name: Resultado
+    if: ${{ always() }}
+    needs: [puerta]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Todo lo anterior en verde
+        env:
+          RESULTADOS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTADOS"
+          for r in $RESULTADOS; do [ "$r" = success ] || exit 1; done

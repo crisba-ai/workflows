@@ -1,0 +1,11 @@
+name: Puertas del PR
+description: Comprueba que un PR cumple lo que pide el CONTRIBUTING.md de su repo.
+
+runs:
+  using: composite
+  steps:
+    # El Python del runner: solo usa la biblioteca estandar. Con -I, nada de lo
+    # que haya en el repo del PR se puede colar como modulo.
+    - name: puertas.py
+      shell: bash
+      run: python3 -I "$GITHUB_ACTION_PATH/puertas.py"

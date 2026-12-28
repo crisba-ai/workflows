@@ -1,0 +1,62 @@
+# Dependabot abre un PR cuando sale una version nueva de algo que se usa aqui.
+# Nada se actualiza solo: cada PR pasa la misma CI que los demas.
+version: 2
+updates:
+  # Las Actions de los workflows y las de las acciones propias.
+  - package-ecosystem: github-actions
+    directories:
+      - "/"
+      - "/acciones/*"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci
+    cooldown:
+      default-days: 7
+
+  # Los escaneres, uno por PR: una version nueva puede traer reglas nuevas que
+  # pidan arreglar algo. La espera no sirve con ghcr.io, que no da la fecha de
+  # cada etiqueta: la edad de la imagen la mira la puerta "edad".
+  - package-ecosystem: docker
+    directory: "/herramientas"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    cooldown:
+      default-days: 7
+
+  # uv, la version que usan todos los repos que llaman a python.yml, en su propio
+  # PR; y las herramientas con las que se comprueba este, juntas.
+  - package-ecosystem: uv
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      desarrollo:
+        patterns: ["*"]
+        exclude-patterns: ["uv"]
+    cooldown:
+      default-days: 7
+
+  # Los hooks de .pre-commit-config.yaml.
+  - package-ecosystem: pre-commit
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+      include: scope
+    groups:
+      hooks:
+        patterns: ["*"]
+    cooldown:
+      default-days: 7

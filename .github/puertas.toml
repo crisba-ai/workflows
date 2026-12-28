@@ -1,0 +1,14 @@
+# Lo propio de este repo para sus puertas (acciones/puertas/puertas.py).
+
+# Tipos de Conventional Commits que se aceptan en titulos y ramas.
+tipos = ["feat", "fix", "docs", "refactor", "test", "chore", "perf", "ci", "build", "revert"]
+
+# Lo que nota quien llama a los workflows: si un PR lo cambia, trae una entrada
+# en "## [Sin publicar]" de CHANGELOG.md.
+visibles = [
+  ".github/workflows/python.yml",
+  ".github/workflows/seguridad.yml",
+  ".github/workflows/puertas.yml",
+  "acciones/",
+  "herramientas/",
+]

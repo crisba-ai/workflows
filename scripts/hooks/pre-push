@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Hook pre-push: segunda barrera, en local, de la proteccion de main.
+#
+# GitHub ya lo impide con el ruleset "main protegida"
+# (.github/rulesets/main.json, scripts/github-configurar.sh). Este hook se
+# queda porque avisa antes de que el push salga de la maquina.
+#
+# Bloquea sobre main:
+#   - force push (reescribir historial ya publicado)
+#   - borrado de la rama
+#
+# Saltarselo a proposito:  git push --no-verify
+set -uo pipefail
+
+PROTEGIDA="main"
+Z40="0000000000000000000000000000000000000000"
+
+while read -r _ sha_local ref_remoto sha_remoto; do
+  RAMA="${ref_remoto#refs/heads/}"
+  [ "$RAMA" != "$PROTEGIDA" ] && continue
+
+  # Borrado de la rama
+  if [ "$sha_local" = "$Z40" ]; then
+    echo "BLOQUEADO - no se borra la rama '$PROTEGIDA'." >&2
+    exit 1
+  fi
+
+  # Force push: el commit remoto ya no seria ancestro del local
+  if [ "$sha_remoto" != "$Z40" ]; then
+    if ! git merge-base --is-ancestor "$sha_remoto" "$sha_local" 2>/dev/null; then
+      echo "BLOQUEADO - esto reescribiria el historial de '$PROTEGIDA'." >&2
+      echo "  Si de verdad es lo que quieres: git push --no-verify" >&2
+      exit 1
+    fi
+  fi
+done
+
+exit 0

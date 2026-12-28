@@ -1,0 +1,48 @@
+# La CI de este repo: llama a sus propios workflows, los de este mismo commit
+# (eso es "$/"), asi que cada PR prueba lo que recibiran los demas repos.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  calidad:
+    name: Calidad
+    uses: $/.github/workflows/python.yml
+
+  seguridad:
+    name: Seguridad
+    uses: $/.github/workflows/seguridad.yml
+
+  # Un escaner que no encuentra nada puede estar limpio o estar roto. Aqui se
+  # le da, en su contenedor de verdad, un problema puesto a proposito, y tiene
+  # que encontrarlo.
+  detectan:
+    name: Las herramientas detectan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: $/acciones/uv
+
+      - name: Dependencias del lock
+        run: uv sync --locked
+
+      - name: Cada herramienta, con un problema y sin el
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: uv run --frozen pytest -m contenedores

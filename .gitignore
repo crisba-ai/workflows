@@ -1,0 +1,14 @@
+# Entorno y caches de Python
+.venv/
+__pycache__/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# Un .env nunca se versiona (el hook sin-env-en-claro lo impide aunque se fuerce).
+.env
+.env.*
+
+# Lo que dejan en la carpeta los agentes de codigo.
+/.claude/
+/.mcp.json

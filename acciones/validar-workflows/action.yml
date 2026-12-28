@@ -1,0 +1,16 @@
+name: Validar workflows
+description: Comprueba los workflows con actionlint y su seguridad con zizmor.
+inputs:
+  carpetas:
+    description: Carpetas que tienen workflows, separadas por espacios.
+    default: "."
+
+runs:
+  using: composite
+  steps:
+    - name: actionlint y zizmor
+      shell: bash
+      env:
+        CARPETAS: ${{ inputs.carpetas }}
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/validar.sh"

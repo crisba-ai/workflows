@@ -1,0 +1,19 @@
+# Las puertas de los PR de este repo, con su propio workflow.
+
+name: PR
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  puertas:
+    name: Puertas
+    uses: $/.github/workflows/puertas.yml
