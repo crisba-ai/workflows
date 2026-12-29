@@ -1,0 +1,5 @@
+Package: media-types
+Status: install ok installed
+Architecture: all
+Version: 13.0.0
+Description: el unico paquete de esta imagen, para que haya algo que mirar

@@ -57,6 +57,7 @@ ignore = [
   "S603",    # lanzan los scripts con argumentos fijos, sin shell
   "S607",
 ]
+"tests/docker_de_mentira.py" = ["T201"] # es un programa: contesta con print
 "scripts/**" = [
   "T201",   # un script le habla a quien lo corre: print
   "S603",   # lanza herramientas con argumentos fijos, sin shell
@@ -81,7 +82,7 @@ strict = true
 python_version = "3.12"
 files = ["acciones", "scripts", "tests"]
 exclude = ["^acciones/codigo/reglas/"]
-mypy_path = "acciones/codigo:acciones/dependencias:acciones/puertas:tests"
+mypy_path = "acciones/codigo:acciones/dependencias:acciones/imagen:acciones/puertas:tests"
 warn_unreachable = true
 enable_error_code = [
   "deprecated",
@@ -96,7 +97,13 @@ enable_error_code = [
 [tool.pytest.ini_options]
 minversion = "9.0"
 testpaths = ["tests"]
-pythonpath = ["acciones/codigo", "acciones/dependencias", "acciones/puertas", "tests"]
+pythonpath = [
+  "acciones/codigo",
+  "acciones/dependencias",
+  "acciones/imagen",
+  "acciones/puertas",
+  "tests",
+]
 markers = [
   "contenedores: usa Docker y las imagenes de herramientas/Dockerfile; la corre la CI",
 ]

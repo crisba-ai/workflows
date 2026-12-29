@@ -200,6 +200,36 @@ def test_una_imagen_sin_build_arm64_no_pasa(monkeypatch: pytest.MonkeyPatch) -> 
         puertas.fecha_imagen_arm64(f"a/b:1@{DIGEST}")
 
 
+def test_una_imagen_sin_fecha_vale_por_cuando_se_subio(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Las de distroless salen siempre con la de 1970: el mismo codigo da el mismo digest.
+    respuestas: dict[str, dict[str, Any]] = {
+        f"manifests/{DIGEST}": {
+            "manifests": [{"digest": "arm64", "platform": {"os": "linux", "architecture": "arm64"}}]
+        },
+        "manifests/arm64": {"config": {"digest": "config"}},
+        "blobs/config": {"architecture": "arm64", "created": "1970-01-01T00:00:00Z"},
+        "tags/list": {
+            "manifest": {
+                "sha256:otra": {"timeUploadedMs": "1700000000000", "timeCreatedMs": "0"},
+                DIGEST: {"timeUploadedMs": "1798459200000", "timeCreatedMs": "0"},
+            }
+        },
+    }
+    monkeypatch.setattr(Registro, "pedir", lambda _, ruta, *__: respuestas[ruta])
+    ref = f"gcr.io/distroless/cc-debian13:nonroot@{DIGEST}"
+    assert puertas.fecha_imagen_arm64(ref) == AHORA
+
+    # Los demas registros no la dicen, y una fecha que no se sabe no se da por buena.
+    respuestas["tags/list"] = {"tags": ["nonroot"]}
+    with pytest.raises(FallaPuertaError, match="no es fiable"):
+        puertas.decidir_edad([ref], puertas.fecha_imagen_arm64, AHORA, {})
+
+    # Con una fecha de verdad no hace falta preguntar mas.
+    respuestas["blobs/config"]["created"] = "2026-12-01T00:00:00Z"
+    del respuestas["tags/list"]
+    assert puertas.fecha_imagen_arm64(ref) == dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
+
+
 # ---------------------------------------------------------------- checks
 
 REUTILIZABLE = """name: R

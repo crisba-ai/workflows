@@ -10,3 +10,4 @@ cambia, se escribe otra que la sustituye y la vieja pasa a «Sustituida por NNNN
 | [0002](0002-cada-workflow-acaba-en-resultado.md) | Cada *workflow* acaba en un *job* `Resultado` | 2026-12-28 |
 | [0003](0003-escaneres-encerrados.md) | Los escáneres, en su contenedor y sin red | 2026-12-28 |
 | [0004](0004-osv-scanner-y-semgrep.md) | Dependencias con osv-scanner y código con Semgrep | 2026-12-28 |
+| [0005](0005-la-imagen-con-osv-scanner.md) | La imagen, con osv-scanner, y solo para lo nuevo que tiene arreglo | 2026-12-29 |

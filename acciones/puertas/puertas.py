@@ -18,7 +18,8 @@ Puertas:
     edad        cada imagen de contenedor nueva va por digest, tiene build arm64
                 y al menos 7 dias. Se mira la fecha de la imagen, no la de la
                 etiqueta: la espera de Dependabot no sirve con ghcr.io, y las
-                imagenes oficiales se reconstruyen con la misma etiqueta.
+                imagenes oficiales se reconstruyen con la misma etiqueta. Si no
+                la trae (las de distroless), vale la de cuando se subio.
     checks      cada check que exige ``.github/rulesets/main.json`` existe. Si se
                 renombra un job, GitHub esperaria para siempre su resultado.
 
@@ -437,14 +438,32 @@ class Registro:
         return self._pedir(ruta, aceptar)
 
 
+def fecha_de_subida(registro: Registro, digest: str) -> dt.datetime | None:
+    """Cuando llego una imagen a su registro. Solo lo dicen los de Google.
+
+    Args:
+        registro: el registro.
+        digest: el digest de la referencia.
+
+    Returns:
+        La fecha, o None si el registro no la dice.
+    """
+    fichas = registro.pedir("tags/list", "*/*").get("manifest", {})
+    milisegundos = int(fichas.get(digest, {}).get("timeUploadedMs", 0))
+    return dt.datetime.fromtimestamp(milisegundos / 1000, dt.UTC) if milisegundos else None
+
+
 def fecha_imagen_arm64(ref: str) -> dt.datetime | None:
-    """La fecha de creacion de la imagen linux/arm64 de una referencia.
+    """La fecha de la imagen linux/arm64 de una referencia.
+
+    Es la de creacion. Las imagenes reproducibles, como las de distroless, llevan siempre la
+    de 1970: de esas vale la de cuando se subieron, si el registro la dice.
 
     Args:
         ref: la referencia, con digest.
 
     Returns:
-        La fecha, o None si la imagen no la trae.
+        La fecha, o None si no se sabe.
 
     Raises:
         FallaPuertaError: si no hay build arm64.
@@ -467,7 +486,10 @@ def fecha_imagen_arm64(ref: str) -> dt.datetime | None:
     if not varias and config.get("architecture") != "arm64":
         msg = f"{ref}: es de una sola arquitectura, y no es arm64"
         raise FallaPuertaError(msg)
-    return leer_fecha(str(config.get("created", "")))
+    creada = leer_fecha(str(config.get("created", "")))
+    if creada is None or creada < FECHA_FIABLE:
+        creada = fecha_de_subida(registro, digest)
+    return creada
 
 
 def decidir_edad(

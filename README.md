@@ -10,9 +10,10 @@ copiarse en todos.
 |---|---|---|
 | [`python.yml`](.github/workflows/python.yml) | La puerta local del proyecto (formato, tipos, pruebas…), en x64 y en arm64 | `uv.lock` y `scripts/check.py`, la misma orden que corre cada persona en su máquina |
 | [`seguridad.yml`](.github/workflows/seguridad.yml) | Secretos en todo el historial de git (gitleaks); vulnerabilidades y licencias de las dependencias de cada `uv.lock` (osv-scanner); fallos de seguridad en el código (Semgrep); y los *workflows*: que estén bien escritos (actionlint) y que sean seguros (zizmor) | Nada. Si tiene *workflows* también en otra carpeta, la entrada `carpetas` |
+| [`imagen.yml`](.github/workflows/imagen.yml) | Que la imagen de contenedor se construye, con las comprobaciones de Docker; que hace lo que debe; y que el PR no le trae una vulnerabilidad que ya tiene arreglo (osv-scanner). En x64 y en arm64. No la publica | Un `Dockerfile` y, a su lado, `scripts/probar-imagen.sh`: recibe el nombre de la imagen y la etapa, y falla si algo no va. Si no están en la raíz, la entrada `carpeta`; si no se quiere la última etapa, `etapa` |
 | [`puertas.yml`](.github/workflows/puertas.yml) | Que el PR cumple las reglas del repo: título, rama, crédito a una IA, *changelog*, edad de las imágenes nuevas y *checks* obligatorios ([detalle](acciones/puertas/puertas.py)) | `.github/puertas.toml`; opcionales, `CHANGELOG.md` y `.github/rulesets/main.json` |
 
-Los tres piden solo permiso de lectura, no reciben ningún secreto y acaban en un *job*
+Los cuatro piden solo permiso de lectura, no reciben ningún secreto y acaban en un *job*
 que se llama siempre `Resultado`.
 
 ## Cómo se usan
@@ -42,11 +43,16 @@ concurrency:
 jobs:
   calidad:
     name: Calidad
-    uses: crisba-ai/workflows/.github/workflows/python.yml@SHA # v0.1.0
+    uses: crisba-ai/workflows/.github/workflows/python.yml@SHA # vX.Y.Z
 
   seguridad:
     name: Seguridad
-    uses: crisba-ai/workflows/.github/workflows/seguridad.yml@SHA # v0.1.0
+    uses: crisba-ai/workflows/.github/workflows/seguridad.yml@SHA # vX.Y.Z
+
+  # Solo si el proyecto tiene imagen de contenedor.
+  imagen:
+    name: Imagen
+    uses: crisba-ai/workflows/.github/workflows/imagen.yml@SHA # vX.Y.Z
 ```
 
 `.github/workflows/pr.yml`, aparte porque también corre al editar el título o la
@@ -66,12 +72,12 @@ permissions:
 jobs:
   puertas:
     name: Puertas
-    uses: crisba-ai/workflows/.github/workflows/puertas.yml@SHA # v0.1.0
+    uses: crisba-ai/workflows/.github/workflows/puertas.yml@SHA # vX.Y.Z
 ```
 
-Los *checks* que se exigen en `main` son `Calidad / Resultado`, `Seguridad / Resultado`
-y `Puertas / Resultado`: el nombre del *job* que llama, una barra y `Resultado`. No
-cambian aunque aquí se añadan comprobaciones
+Los *checks* que se exigen en `main` son `Calidad / Resultado`, `Seguridad / Resultado`,
+`Puertas / Resultado` y, si hay imagen, `Imagen / Resultado`: el nombre del *job* que
+llama, una barra y `Resultado`. No cambian aunque aquí se añadan comprobaciones
 ([decisión 0002](docs/decisiones/0002-cada-workflow-acaba-en-resultado.md)).
 
 `.github/puertas.toml`:
@@ -98,11 +104,28 @@ no_visibles = []
   preguntan a osv.dev y deps.dev. El propio proyecto y lo que viene de git, de una carpeta
   o de otro índice se quitan antes; esto último sale en un aviso, porque queda sin mirar.
 
+## Imagen: qué para un PR
+
+- **Las vulnerabilidades que trae el PR y ya tienen arreglo.** Para saber cuáles son, se
+  construye también la imagen de antes y se comparan. Las que ya estaban en `main` salen
+  como aviso; las que su distribución aún no ha arreglado, que son la mayoría, solo se
+  cuentan en el registro. El porqué, en la
+  [decisión 0005](docs/decisiones/0005-la-imagen-con-osv-scanner.md).
+- **Qué se mira**: los paquetes del sistema, el propio Python y lo de PyPI que no esté en
+  el `uv.lock`, que ya lo mira `seguridad.yml`.
+- **Qué sale del repo**: el nombre y la versión de esos paquetes, que se preguntan a
+  osv.dev. La imagen no sale de la máquina que la construye. Lo que podría llevar un
+  nombre privado (los paquetes de npm, o los de PyPI si no hay `uv.lock`) no se pregunta, y
+  sale en un aviso, porque queda sin mirar.
+- **Qué no ve**: lo que va compilado dentro de un programa, como el OpenSSL que trae el
+  Python de uv. Se arregla igual, con una versión más nueva de ese programa.
+
 ## Excepciones
 
 Van en el repo que las necesita, y siempre con su motivo: sin él, la CI falla.
 
-**Una dependencia**, en un `osv-scanner.toml` junto a su `uv.lock`:
+**Una dependencia, o un paquete de la imagen**, en un `osv-scanner.toml` junto a su
+`uv.lock` o a su `Dockerfile`:
 
 ```toml
 [[PackageOverrides]]
@@ -137,8 +160,8 @@ Lo que Semgrep se salta (pruebas, dependencias copiadas…) se cambia con un
   y tiene que encontrarlo: uno roto y un repo limpio dicen lo mismo, «nada».
 - **Los escáneres corren encerrados**: el código, de solo lectura; sin permisos de
   sistema; y sin red, salvo dos: zizmor, que pregunta a GitHub por las Actions, y
-  osv-scanner, que no ve el código, solo la lista de paquetes
-  ([decisión 0003](docs/decisiones/0003-escaneres-encerrados.md)).
+  osv-scanner, que cuando pregunta no ve ni el código ni la imagen, solo la lista de
+  paquetes ([decisión 0003](docs/decisiones/0003-escaneres-encerrados.md)).
 - **Todo fijado**: las Actions, por SHA; las imágenes, por versión y *digest*; las
   dependencias, en `uv.lock`; las reglas de Semgrep, por commit
   ([decisión 0004](docs/decisiones/0004-osv-scanner-y-semgrep.md)). Lo sube Dependabot,

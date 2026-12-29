@@ -22,7 +22,8 @@ Uso, en la raiz del repo::
 
     dependencias.py
 
-Corre con Python 3.12 o posterior, sin instalar nada.
+Corre con Python 3.12 o posterior, sin instalar nada. Lo que sirve tambien para una imagen
+de contenedor (preguntar a osv-scanner y entender lo que contesta) lo usa imagen.py.
 """
 
 import datetime as dt
@@ -99,6 +100,9 @@ class Problema:
     version: str
     claves: frozenset[str]  # los nombres de la misma vulnerabilidad, o la licencia
     detalle: str
+    # Las versiones que ya no la tienen; None, si el problema es de licencia.
+    arreglos: tuple[str, ...] | None = None
+    gravedad: float = 0.0  # de 0 a 10; 0, si no se sabe
 
     def ya_estaba(self, antes: Iterable["Problema"]) -> bool:
         """Dice si ese paquete ya tenia este problema, en esa version o en otra.
@@ -113,7 +117,11 @@ class Problema:
 
     def __str__(self) -> str:
         """El problema, en una linea."""
-        return f"{self.paquete} {self.version}: {self.detalle}"
+        linea = f"{self.paquete} {self.version}: {self.detalle}"
+        if self.arreglos is None:
+            return linea
+        arreglo = f"arreglado en {', '.join(self.arreglos)}" if self.arreglos else "sin arreglo"
+        return f"{linea}; {arreglo}"
 
 
 # ---------------------------------------------------------------- uv.lock
@@ -199,14 +207,17 @@ def problemas_de(paquetes: list[dict[str, Any]]) -> list[Problema]:
         nombre, version = paquete["package"]["name"], paquete["package"]["version"]
         for grupo in paquete.get("groups", []):
             ids = [*grupo["ids"], *(grupo.get("aliases") or [])]
-            # El nombre que mas ayuda: el aviso de GitHub, que lleva el resumen y el arreglo.
-            visible = min(ids, key=lambda i: (not i.startswith("GHSA-"), i))
+            # El nombre que mas ayuda: el aviso de GitHub, que lleva el resumen y el arreglo; si
+            # no lo hay, el CVE, que es el que se encuentra en cualquier sitio.
+            visible = min(ids, key=lambda i: (not i.startswith("GHSA-"), i[:4] != "CVE-", i))
             detalle = f"https://osv.dev/{visible}"
             if grupo.get("max_severity"):
                 detalle += f", gravedad {grupo['max_severity']} de 10"
-            arreglos = _arreglos(paquete.get("vulnerabilities", []), nombre, set(ids))
-            detalle += f"; arreglado en {', '.join(arreglos)}" if arreglos else "; sin arreglo"
-            problemas.append(Problema(nombre, version, frozenset(ids), detalle))
+            arreglos = _arreglos(paquete["package"], paquete.get("vulnerabilities", []), set(ids))
+            gravedad = float(grupo.get("max_severity") or 0)
+            problemas.append(
+                Problema(nombre, version, frozenset(ids), detalle, tuple(arreglos), gravedad)
+            )
         for licencia in paquete.get("license_violations", []):
             detalle = SIN_LICENCIA.get(
                 licencia, f"licencia {licencia}, que no esta entre las permitidas"
@@ -215,7 +226,9 @@ def problemas_de(paquetes: list[dict[str, Any]]) -> list[Problema]:
     return sorted(problemas, key=str)
 
 
-def _arreglos(vulnerabilidades: list[dict[str, Any]], nombre: str, ids: set[str]) -> list[str]:
+def _arreglos(
+    paquete: dict[str, Any], vulnerabilidades: list[dict[str, Any]], ids: set[str]
+) -> list[str]:
     """Las versiones que arreglan una vulnerabilidad, de la mas vieja a la mas nueva."""
     return sorted(
         {
@@ -223,18 +236,48 @@ def _arreglos(vulnerabilidades: list[dict[str, Any]], nombre: str, ids: set[str]
             for vulnerabilidad in vulnerabilidades
             if vulnerabilidad["id"] in ids
             for afectado in vulnerabilidad.get("affected", [])
-            if _normal(afectado.get("package", {}).get("name", "")) == nombre
+            if _es_el_mismo(paquete, afectado.get("package", {}))
             for rango in afectado.get("ranges", [])
-            if rango.get("type") == "ECOSYSTEM"
+            if rango.get("type") != "GIT"  # ahi no van versiones, sino commits
             for evento in rango.get("events", [])
             if "fixed" in evento
         },
-        key=lambda version: [int(numero) for numero in re.findall(r"\d+", version)],
+        key=orden,
     )
 
 
-def _normal(nombre: str) -> str:
-    """El nombre de un paquete como lo escribe uv.lock: ``Ruamel_Yaml`` es ``ruamel-yaml``."""
+def _es_el_mismo(paquete: dict[str, Any], afectado: dict[str, Any]) -> bool:
+    """Si un aviso habla de ese paquete, y en su sistema: el arreglo de Debian 12 no vale en la 13.
+
+    El aviso puede decir algo mas que el paquete: ``Ubuntu:24.04:LTS`` por ``Ubuntu:24.04``.
+    """
+    sistema, el_del_aviso = paquete["ecosystem"], afectado.get("ecosystem", "")
+    return normal(afectado.get("name", "")) == normal(paquete["name"]) and (
+        f"{el_del_aviso}:".startswith(f"{sistema}:")
+    )
+
+
+def orden(version: str) -> list[int]:
+    """La clave para poner versiones en orden: sus numeros.
+
+    Args:
+        version: la version, de cualquier sistema.
+
+    Returns:
+        Los numeros que lleva.
+    """
+    return [int(numero) for numero in re.findall(r"\d+", version)]
+
+
+def normal(nombre: str) -> str:
+    """El nombre de un paquete como lo escribe uv.lock: ``Ruamel_Yaml`` es ``ruamel-yaml``.
+
+    Args:
+        nombre: el nombre, como lo escriba quien sea.
+
+    Returns:
+        El mismo, para comparar.
+    """
     return re.sub(r"[-_.]+", "-", nombre).lower()
 
 
@@ -266,24 +309,27 @@ def es_bsd(problema: Problema) -> bool:
     raise SinRespuestaError(msg)
 
 
-def escanear(carpeta: Path, locks: list[str]) -> dict[str, list[dict[str, Any]]]:
+def escanear(
+    carpeta: Path, locks: list[str], *, licencias: bool = True
+) -> dict[str, list[dict[str, Any]]]:
     """Corre osv-scanner sobre unos locks. Repite si los servicios no contestan.
 
     Args:
         carpeta: donde estan; el contenedor no ve otra cosa.
-        locks: sus rutas dentro de ella.
+        locks: sus rutas dentro de ella; con el formato delante, si no lo dice el nombre.
+        licencias: si se miran tambien las licencias.
 
     Returns:
-        Los paquetes de cada lock.
+        Los paquetes de cada lock, por su ruta.
 
     Raises:
         SinRespuestaError: si no se pudo mirar.
     """
-    orden = ["bash", str(HERRAMIENTA), "--con-red", "osv-scanner", "scan", "source"]
-    orden += [f"--licenses={','.join(PERMITIDAS)}", "--format=json", "--all-packages"]
-    orden += [f"--lockfile={lock}" for lock in locks]
+    linea = ["bash", str(HERRAMIENTA), "--con-red", "osv-scanner", "scan", "source"]
+    linea += [f"--licenses={','.join(PERMITIDAS)}"] if licencias else []
+    linea += ["--format=json", "--all-packages", *(f"--lockfile={lock}" for lock in locks)]
     for intento in range(1, INTENTOS + 1):
-        informe = subprocess.run(orden, cwd=carpeta, stdout=subprocess.PIPE, text=True, check=False)
+        informe = subprocess.run(linea, cwd=carpeta, stdout=subprocess.PIPE, text=True, check=False)
         if informe.returncode in SALIDAS:
             break
         print(f"osv-scanner acaba con {informe.returncode} (intento {intento} de {INTENTOS})")
@@ -295,6 +341,24 @@ def escanear(carpeta: Path, locks: list[str]) -> dict[str, list[dict[str, Any]]]
         str(resultado["source"]["path"]).removeprefix("/repo/"): resultado["packages"]
         for resultado in json.loads(informe.stdout)["results"]
     }
+
+
+def exigir_vistos(paquetes: set[tuple[str, str]], informe: list[dict[str, Any]]) -> None:
+    """Comprueba que osv-scanner ha mirado todo lo que se le pregunto.
+
+    Uno que no entiende el archivo dice "nada", igual que si no hubiera problemas.
+
+    Args:
+        paquetes: el nombre y la version de lo que se pregunto.
+        informe: los paquetes de los que habla.
+
+    Raises:
+        SinRespuestaError: si falta alguno.
+    """
+    vistos = {(p["package"]["name"], p["package"]["version"]) for p in informe}
+    if faltan := paquetes - vistos:
+        msg = f"osv-scanner no ha visto {len(faltan)} de los {len(paquetes)} paquetes: "
+        raise SinRespuestaError(msg + ", ".join(sorted(nombre for nombre, _ in faltan)[:4]))
 
 
 # ---------------------------------------------------------------- git
@@ -333,17 +397,40 @@ def en_la_base(ruta: str) -> str:
 # ---------------------------------------------------------------- todo junto
 
 
-def decir(nivel: str, archivo: str, texto: str) -> None:
+def decir(nivel: str, archivo: str, texto: str, titulo: str = "Dependencias") -> None:
     """Escribe una linea en el registro y una anotacion en el PR.
 
     Args:
         nivel: ``error``, ``warning`` o ``notice``.
         archivo: el archivo del que habla.
         texto: lo que se dice.
+        titulo: quien lo dice.
     """
     # En una anotacion, el salto de linea y el "%" van con su codigo.
     texto = texto.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-    print(f"::{nivel} file={archivo},title=Dependencias::{archivo}: {texto}")
+    print(f"::{nivel} file={archivo},title={titulo}::{archivo}: {texto}")
+
+
+def pasar_excepciones(origen: Path, destino: Path) -> int:
+    """Pone las excepciones del repo donde las leera osv-scanner, si las hay.
+
+    Args:
+        origen: la carpeta del repo que las tiene.
+        destino: la carpeta de lo que se va a mirar.
+
+    Returns:
+        Cuantos fallos tienen.
+    """
+    excepciones = origen / EXCEPCIONES
+    if not excepciones.is_file():
+        return 0
+    texto = excepciones.read_text(encoding="utf-8")
+    fallos = 0
+    for fallo in fallos_en_excepciones(texto):
+        fallos += 1
+        decir("error", str(excepciones), fallo)
+    (destino / EXCEPCIONES).write_text(texto, encoding="utf-8")
+    return fallos
 
 
 def comprobar(ruta: str, carpeta: Path) -> int:
@@ -363,18 +450,11 @@ def comprobar(ruta: str, carpeta: Path) -> int:
     antes, _, _ = de_pypi(en_la_base(ruta))
     if sin_mirar:
         decir("notice", ruta, f"sin mirar, no vienen de PyPI: {', '.join(sin_mirar)}")
-    fallos = 0
     for nombre, lock in (("ahora", ahora), ("antes", antes)):
         (carpeta / nombre).mkdir()
         (carpeta / nombre / "uv.lock").write_text(lock, encoding="utf-8")
-    excepciones = Path(ruta).with_name(EXCEPCIONES)
-    if excepciones.is_file():
-        texto = excepciones.read_text(encoding="utf-8")
-        for fallo in fallos_en_excepciones(texto):
-            fallos += 1
-            decir("error", str(excepciones), fallo)
-        # Solo para lo de ahora: de lo de antes interesa todo lo que habia.
-        (carpeta / "ahora" / EXCEPCIONES).write_text(texto, encoding="utf-8")
+    # Solo para lo de ahora: de lo de antes interesa todo lo que habia.
+    fallos = pasar_excepciones(Path(ruta).parent, carpeta / "ahora")
     if not paquetes:
         print(f"{ruta}: ningun paquete viene de PyPI")
         return fallos
@@ -382,13 +462,7 @@ def comprobar(ruta: str, carpeta: Path) -> int:
     # Los dos en la misma pregunta: asi se comparan con los mismos datos.
     locks = ["ahora/uv.lock"] + (["antes/uv.lock"] if RE_PAQUETE.search(antes) else [])
     informe = escanear(carpeta, locks)
-    # Un escaner que no entiende el lock dice "nada", igual que si no hubiera problemas.
-    vistos = {
-        (p["package"]["name"], p["package"]["version"]) for p in informe.get("ahora/uv.lock", [])
-    }
-    if faltan := paquetes - vistos:
-        msg = f"osv-scanner no ha visto {len(faltan)} de los {len(paquetes)} paquetes: "
-        raise SinRespuestaError(msg + ", ".join(sorted(nombre for nombre, _ in faltan)[:4]))
+    exigir_vistos(paquetes, informe.get("ahora/uv.lock", []))
     base = problemas_de(informe.get("antes/uv.lock", []))
     for problema in problemas_de(informe["ahora/uv.lock"]):
         if es_bsd(problema):

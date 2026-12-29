@@ -1,0 +1,65 @@
+# Reutilizable: la imagen de contenedor de un proyecto, en x64 y en arm64. La
+# construye, la prueba y mira que este cambio no traiga una vulnerabilidad que ya
+# tiene arreglo. No la publica.
+#
+# Espera del repo que lo llama un Dockerfile y, a su lado, scripts/probar-imagen.sh:
+# recibe el nombre de la imagen y la etapa, y falla si la imagen no hace lo que debe.
+
+name: Imagen
+
+on:
+  workflow_call:
+    inputs:
+      carpeta:
+        description: La carpeta del Dockerfile. La raiz es "."
+        type: string
+        default: "."
+      etapa:
+        description: La etapa del Dockerfile que se construye. Vacia, la ultima.
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  construir:
+    name: Construir en ${{ matrix.arquitectura }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arquitectura: x64
+            runner: ubuntu-24.04
+          - arquitectura: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # con el commit anterior, para saber que trae este cambio
+          persist-credentials: false
+
+      - name: La imagen
+        uses: $/acciones/imagen
+        with:
+          carpeta: ${{ inputs.carpeta }}
+          etapa: ${{ inputs.etapa }}
+
+  # El check que se exige en main (docs/decisiones/0002).
+  resultado:
+    name: Resultado
+    if: ${{ always() }}
+    needs: [construir]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Todo lo anterior en verde
+        env:
+          RESULTADOS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTADOS"
+          for r in $RESULTADOS; do [ "$r" = success ] || exit 1; done

@@ -40,7 +40,7 @@ def con_aviso(nombre: str, version: str, *arreglado: str) -> dict[str, Any]:
     """Un paquete con una vulnerabilidad, arreglada en esas versiones."""
     eventos = [{"introduced": "0"}, *({"fixed": version} for version in arreglado)]
     rango = {"type": "ECOSYSTEM", "events": eventos}
-    afectado = {"package": {"name": nombre.capitalize()}, "ranges": [rango]}
+    afectado = {"package": {"name": nombre.capitalize(), "ecosystem": "PyPI"}, "ranges": [rango]}
     return visto(
         nombre,
         version,
@@ -168,6 +168,50 @@ def test_la_misma_vulnerabilidad_en_otro_paquete_si_para(correr: Correr, tmp_pat
     cambiar(repo, {"uv.lock": lock(("jinja2", "2.4.1", PYPI), ("otro", "1.0", PYPI))})
     ahora = [con_aviso("jinja2", "2.4.1"), con_aviso("otro", "1.0")]
     assert correr(repo, ahora, [con_aviso("jinja2", "2.4.1")], salida=1) == 1
+
+
+def test_el_arreglo_de_otro_sistema_no_vale() -> None:
+    def rango(tipo: str, version: str) -> dict[str, Any]:
+        return {"type": tipo, "events": [{"introduced": "0"}, {"fixed": version}]}
+
+    afectados = [
+        ("Debian:12", rango("ECOSYSTEM", "3.0.17-1")),
+        ("Debian:13", rango("ECOSYSTEM", "3.5.4-1")),
+        ("Debian:13", rango("GIT", "0123abc")),  # un commit no es una version
+        ("Ubuntu:24.04:LTS", rango("ECOSYSTEM", "3.0.13-0ubuntu3.7")),
+        ("Ubuntu:Pro:24.04:LTS", rango("ECOSYSTEM", "3.0.13-0ubuntu3.7+esm1")),
+        ("Alpine:v3.22", rango("ECOSYSTEM", "3.5.0-r1")),
+    ]
+    aviso = {
+        "id": "CVE-1",
+        "affected": [
+            {"package": {"name": "openssl", "ecosystem": sistema}, "ranges": [suyo]}
+            for sistema, suyo in afectados
+        ],
+    }
+    for sistema, arreglos in (
+        ("Debian:13", ("3.5.4-1",)),
+        ("Ubuntu:24.04", ("3.0.13-0ubuntu3.7",)),  # el aviso dice algo mas que el paquete
+        ("Alpine:v3.2", ()),
+    ):
+        paquete = {
+            "package": {"name": "openssl", "version": "1", "ecosystem": sistema},
+            "groups": [{"ids": ["CVE-1"], "aliases": None, "max_severity": ""}],
+            "vulnerabilities": [aviso],
+        }
+        [problema] = dependencias.problemas_de([paquete])
+        assert problema.arreglos == arreglos, sistema
+        assert str(problema).endswith("sin arreglo") == (not arreglos)
+
+
+def test_el_enlace_es_el_nombre_que_mas_ayuda() -> None:
+    def enlace(*ids: str) -> str:
+        paquete = visto("a", "1", groups=[{"ids": [ids[0]], "aliases": ids[1:]}])
+        return dependencias.problemas_de([paquete])[0].detalle.removeprefix("https://osv.dev/")
+
+    assert enlace("PYSEC-1", "CVE-1", "GHSA-1") == "GHSA-1"
+    assert enlace("BIT-python-1", "CVE-1") == "CVE-1"
+    assert enlace("DSA-1") == "DSA-1"
 
 
 @pytest.mark.parametrize(

@@ -70,11 +70,49 @@ def ver() -> str:
 """
 
 
-def correr(carpeta: Path, script: str) -> tuple[int, str]:
+# La imagen minima de este repo, y otras con un OpenSSL viejo, una por sistema.
+MINIMA = RAIZ / "tests/imagen/raiz"
+LIMPIA = {
+    str(ruta.relative_to(MINIMA)): ruta.read_text(encoding="utf-8")
+    for ruta in MINIMA.rglob("*")
+    if ruta.is_file()
+}
+DEBIAN = {
+    "etc/os-release": 'ID=debian\nVERSION_ID="13"\n',
+    # Como en las imagenes distroless: un archivo por paquete.
+    "var/lib/dpkg/status.d/libssl3t64": """Package: libssl3t64
+Status: install ok installed
+Architecture: arm64
+Source: openssl
+Version: 3.5.0-1
+Description: OpenSSL
+""",
+}
+UBUNTU = {
+    "etc/os-release": 'ID=ubuntu\nVERSION_ID="24.04"\nVERSION_CODENAME=noble\n',
+    "var/lib/dpkg/status": """Package: libssl3t64
+Status: install ok installed
+Architecture: arm64
+Source: openssl
+Version: 3.0.13-0ubuntu3
+Description: OpenSSL
+""",
+}
+ALPINE = {
+    "etc/os-release": "ID=alpine\nVERSION_ID=3.22.0\n",
+    "etc/alpine-release": "3.22.0\n",
+    "etc/apk/arch": "aarch64\n",
+    "etc/apk/repositories": "https://dl-cdn.alpinelinux.org/alpine/v3.22/main\n",
+    "lib/apk/db/installed": "P:libssl3\nV:3.5.0-r0\nA:aarch64\no:openssl\n\n",
+}
+PYTHON = {"python/include/python3.14/patchlevel.h": '#define PY_VERSION "3.14.2"\n'}
+
+
+def correr(carpeta: Path, script: str, *args: str) -> tuple[int, str]:
     """Corre un script de este repo sobre una carpeta: con que codigo acaba y que dice."""
     con = ["python3", "-I"] if script.endswith(".py") else ["bash"]
     resultado = subprocess.run(
-        [*con, str(RAIZ / script)],
+        [*con, str(RAIZ / script), *args],
         cwd=carpeta,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -188,3 +226,68 @@ def test_codigo_con_su_excepcion(tmp_path: Path) -> None:
     )
     assert codigo == 0, dicho
     assert "Archivos mirados: 1." in dicho
+
+
+def proyecto(raiz: dict[str, str], **mas: str) -> dict[str, str]:
+    """Un proyecto cuya imagen lleva esos archivos, y nada mas."""
+    archivos = {f"raiz/{ruta}": contenido for ruta, contenido in raiz.items()}
+    return {"Dockerfile": "FROM scratch\nCOPY raiz /\n", **archivos, **mas}
+
+
+def mirar_imagen(repo: Path) -> tuple[int, str]:
+    """Construye la imagen de un repo y la mira."""
+    subprocess.run(["docker", "build", "--quiet", "--tag", "imagen:prueba", str(repo)], check=True)
+    return correr(repo, "acciones/imagen/imagen.py", "imagen:prueba")
+
+
+def otro_commit(repo: Path, archivos: dict[str, str]) -> Path:
+    """Anade archivos al repo, en otro commit."""
+    for ruta, contenido in archivos.items():
+        (repo / ruta).parent.mkdir(parents=True, exist_ok=True)
+        (repo / ruta).write_text(contenido, encoding="utf-8")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "dos")
+    return repo
+
+
+@pytest.mark.parametrize(
+    ("sistema", "dicho"),
+    [
+        (DEBIAN, "openssl 3.5.0-1: "),
+        (UBUNTU, "openssl 3.0.13-0ubuntu3: "),
+        (ALPINE, "openssl 3.5.0-r0: "),
+        (LIMPIA | PYTHON, "python 3.14.2: "),
+    ],
+    ids=["debian", "ubuntu", "alpine", "python"],
+)
+def test_una_imagen_con_algo_viejo(tmp_path: Path, sistema: dict[str, str], dicho: str) -> None:
+    repo = repo_con(tmp_path / "repo", proyecto(LIMPIA))
+    git(repo, "rm", "-qr", "raiz")
+    codigo, salida = mirar_imagen(otro_commit(repo, proyecto(sistema)))
+    assert codigo == 1, salida
+    assert f"::error file=Dockerfile,title=Imagen::Dockerfile: {dicho}" in salida
+    assert "arregladas todas en" in salida
+
+
+def test_una_imagen_que_ya_era_vieja(tmp_path: Path) -> None:
+    repo = repo_con(tmp_path / "repo", proyecto(DEBIAN | PYTHON))
+    codigo, salida = mirar_imagen(otro_commit(repo, {"raiz/a.txt": "a"}))
+    assert codigo == 0, salida
+    for que in ("openssl 3.5.0-1", "python 3.14.2"):
+        assert f"::warning file=Dockerfile,title=Imagen::Dockerfile: {que}: " in salida
+    assert "Ya estaba en main" in salida
+
+
+def test_una_imagen_vieja_con_su_excepcion(tmp_path: Path) -> None:
+    excepcion = """[[PackageOverrides]]
+name = "openssl"
+ecosystem = "Debian:13"
+vulnerability.ignore = true
+effectiveUntil = 2099-01-01
+reason = "Es una prueba."
+"""
+    repo = repo_con(tmp_path / "repo", proyecto(LIMPIA))
+    nuevo = proyecto(DEBIAN) | {"osv-scanner.toml": excepcion}
+    codigo, salida = mirar_imagen(otro_commit(repo, nuevo))
+    assert codigo == 0, salida
+    assert "Paquetes mirados: 2" in salida

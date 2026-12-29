@@ -8,6 +8,7 @@ tipos = ["feat", "fix", "docs", "refactor", "test", "chore", "perf", "ci", "buil
 visibles = [
   ".github/workflows/python.yml",
   ".github/workflows/seguridad.yml",
+  ".github/workflows/imagen.yml",
   ".github/workflows/puertas.yml",
   "acciones/",
   "herramientas/",
