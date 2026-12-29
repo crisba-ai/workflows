@@ -27,6 +27,15 @@ jobs:
     name: Seguridad
     uses: $/.github/workflows/seguridad.yml
 
+  # La de un proyecto minimo (tests/imagen): que el workflow, sus entradas y la
+  # accion encajan, en las dos arquitecturas.
+  imagen:
+    name: Imagen
+    uses: $/.github/workflows/imagen.yml
+    with:
+      carpeta: tests/imagen
+      etapa: buena
+
   # Un escaner que no encuentra nada puede estar limpio o estar roto. Aqui se
   # le da, en su contenedor de verdad, un problema puesto a proposito, y tiene
   # que encontrarlo.

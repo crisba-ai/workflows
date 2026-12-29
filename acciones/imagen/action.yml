@@ -1,0 +1,50 @@
+name: Imagen
+description: Construye la imagen de contenedor de un proyecto, la prueba y mira sus vulnerabilidades.
+
+inputs:
+  carpeta:
+    description: La carpeta del Dockerfile. La raiz es "."
+    default: "."
+  etapa:
+    description: La etapa del Dockerfile que se construye. Vacia, la ultima.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # Lo que Docker recomienda cambiar en el Dockerfile. Con un solo aviso, falla.
+    - name: Las comprobaciones de Docker
+      shell: bash
+      working-directory: ${{ inputs.carpeta }}
+      run: docker build --check .
+
+    # Cada paso, aunque falle el anterior: asi el PR muestra de una vez todo lo que
+    # hay que arreglar. Sin imagen, eso si, no hay nada que probar ni que mirar.
+    - name: Construirla
+      id: construir
+      if: ${{ !cancelled() }}
+      shell: bash
+      working-directory: ${{ inputs.carpeta }}
+      env:
+        ETAPA: ${{ inputs.etapa }}
+      run: docker build --target "$ETAPA" --tag imagen:ci .
+
+    # Como se usa la imagen lo sabe su proyecto.
+    - name: Probarla
+      if: ${{ !cancelled() && steps.construir.outcome == 'success' }}
+      shell: bash
+      working-directory: ${{ inputs.carpeta }}
+      env:
+        ETAPA: ${{ inputs.etapa }}
+      run: scripts/probar-imagen.sh imagen:ci "$ETAPA"
+
+    # El Python del runner: solo usa la biblioteca estandar. Con -I, nada de lo
+    # que haya en el repo del PR se puede colar como modulo; con -u, el registro
+    # sale en orden con lo que dice el escaner.
+    - name: Sus vulnerabilidades
+      if: ${{ !cancelled() && steps.construir.outcome == 'success' }}
+      shell: bash
+      working-directory: ${{ inputs.carpeta }}
+      env:
+        ETAPA: ${{ inputs.etapa }}
+      run: python3 -I -u "$GITHUB_ACTION_PATH/imagen.py" imagen:ci "$ETAPA"

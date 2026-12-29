@@ -32,6 +32,7 @@
         "required_status_checks": [
           { "context": "Calidad / Resultado", "integration_id": 15368 },
           { "context": "Seguridad / Resultado", "integration_id": 15368 },
+          { "context": "Imagen / Resultado", "integration_id": 15368 },
           { "context": "Las herramientas detectan", "integration_id": 15368 },
           { "context": "Puertas / Resultado", "integration_id": 15368 }
         ]

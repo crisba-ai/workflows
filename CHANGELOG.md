@@ -9,6 +9,23 @@ borran ni se mueven (ver [`CONTRIBUTING.md`](CONTRIBUTING.md#versiones)).
 
 ## [Sin publicar]
 
+### Added
+
+- `imagen.yml`: construye la imagen de contenedor de un proyecto, en x64 y en arm64; la
+  prueba con su `scripts/probar-imagen.sh`; y mira sus vulnerabilidades (osv-scanner). Para
+  un PR solo lo para la que trae él y ya tiene arreglo
+  ([detalle](README.md#imagen-qué-para-un-pr)). No la publica.
+
+### Changed
+
+- `puertas.yml`: la puerta `edad` ya sabe cuándo salieron las imágenes sin fecha, como las
+  de distroless, y deja de pedir que se mire a mano.
+
+#### Al actualizar
+
+- Quien construía su imagen en un *job* propio lo cambia por este, y su `main` pasa a
+  exigir `Imagen / Resultado`.
+
 ## v0.2.0 (2026-12-29)
 
 ### Added

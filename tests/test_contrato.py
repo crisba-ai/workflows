@@ -37,7 +37,7 @@ ACCIONES = sorted(ruta.parent.name for ruta in RAIZ.glob("acciones/*/action.yml"
 
 def test_los_que_se_ofrecen() -> None:
     # Quitar uno, o cambiarle el nombre, rompe a quien lo llama: es una version nueva.
-    assert REUTILIZABLES == ["puertas.yml", "python.yml", "seguridad.yml"]
+    assert REUTILIZABLES == ["imagen.yml", "puertas.yml", "python.yml", "seguridad.yml"]
 
 
 @pytest.mark.parametrize("nombre", REUTILIZABLES)
@@ -120,10 +120,13 @@ def test_el_readme_dice_la_verdad() -> None:
         for job in ejemplo.get("jobs", {}).values()
         if "uses" in job
     }
-    assert nombres == {"Calidad / Resultado", "Seguridad / Resultado", "Puertas / Resultado"}
+    assert nombres == {
+        f"{nombre} / Resultado" for nombre in ("Calidad", "Seguridad", "Imagen", "Puertas")
+    }
     assert all(f"`{nombre}`" in README for nombre in nombres)
-    entradas = leer(WORKFLOWS / "seguridad.yml")["on"]["workflow_call"]["inputs"]
-    assert all(f"`{entrada}`" in README for entrada in entradas)
+    for nombre in REUTILIZABLES:
+        entradas = (leer(WORKFLOWS / nombre)["on"]["workflow_call"] or {}).get("inputs", {})
+        assert all(f"`{entrada}`" in README for entrada in entradas), nombre
 
 
 def test_que_carreras_se_cancelan() -> None:
