@@ -3,61 +3,11 @@
 Que ademas encuentren los problemas lo prueba test_contenedores.py, con los de verdad.
 """
 
-import os
-import subprocess
-from dataclasses import dataclass
 from pathlib import Path
 
-import pytest
-from ayudas import RAIZ, git, repo_con
+from ayudas import Lanzador, git, repo_con
 
-DOCKER = r"""#!/usr/bin/env bash
-n=$(find "$APUNTES" -type f | wc -l)
-printf '%s\n' "$@" >"$APUNTES/$n"
-exit "${SALIDA:-0}"
-"""
 WORKFLOW = "on: push\njobs: {}\n"
-
-
-@dataclass
-class Lanzador:
-    """Corre un script en una carpeta con el docker de mentira delante en el PATH."""
-
-    binarios: Path
-    apuntes: Path
-
-    def __call__(
-        self, carpeta: Path, script: str, *args: str, **entorno: str
-    ) -> subprocess.CompletedProcess[str]:
-        """Corre ``script`` (su ruta en este repo) sobre ``carpeta``."""
-        return subprocess.run(
-            ["bash", str(RAIZ / script), *args],
-            cwd=carpeta,
-            env={
-                "PATH": f"{self.binarios}{os.pathsep}{os.environ['PATH']}",
-                "APUNTES": str(self.apuntes),
-                "GH_TOKEN": "de-mentira",
-                **entorno,
-            },
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-
-    def ordenes(self) -> list[list[str]]:
-        """Los argumentos de cada llamada a docker, en orden."""
-        archivos = sorted(self.apuntes.iterdir(), key=lambda ruta: int(ruta.name))
-        return [ruta.read_text(encoding="utf-8").splitlines() for ruta in archivos]
-
-
-@pytest.fixture
-def lanzar(tmp_path: Path) -> Lanzador:
-    binarios, apuntes = tmp_path / "bin", tmp_path / "apuntes"
-    binarios.mkdir()
-    apuntes.mkdir()
-    (binarios / "docker").write_text(DOCKER, encoding="utf-8")
-    (binarios / "docker").chmod(0o755)
-    return Lanzador(binarios, apuntes)
 
 
 def test_un_escaner_corre_encerrado(lanzar: Lanzador, tmp_path: Path) -> None:
@@ -76,13 +26,28 @@ def test_un_escaner_corre_encerrado(lanzar: Lanzador, tmp_path: Path) -> None:
     assert orden[-2:] == ["git", "dos palabras"]
 
 
-def test_con_red_recibe_el_token_sin_que_se_vea(lanzar: Lanzador, tmp_path: Path) -> None:
-    lanzar(tmp_path, "herramientas/herramienta.sh", "--con-red", "zizmor", ".")
-    [orden] = lanzar.ordenes()
+def test_la_red_y_el_token_se_piden_por_separado(lanzar: Lanzador, tmp_path: Path) -> None:
+    guion = "herramientas/herramienta.sh"
+    assert lanzar(tmp_path, guion, "--con-red", "osv-scanner", ".").returncode == 0
+    assert lanzar(tmp_path, guion, "--con-red", "--con-token", "zizmor", ".").returncode == 0
+    solo_red, orden = lanzar.ordenes()
+    assert "--network" not in solo_red
+    assert "GH_TOKEN" not in solo_red
     assert "--network" not in orden
     assert "GH_TOKEN" in orden
     assert not any("de-mentira" in argumento for argumento in orden)
     assert "--read-only" in orden
+
+
+def test_una_carpeta_mas_de_solo_lectura(lanzar: Lanzador, tmp_path: Path) -> None:
+    (tmp_path / "otra").mkdir()
+    guion = "herramientas/herramienta.sh"
+    assert lanzar(tmp_path, guion, "--datos", "otra", "semgrep", "semgrep").returncode == 0
+    [orden] = lanzar.ordenes()
+    assert f"{tmp_path}/otra:/datos:ro" in orden
+    assert f"{tmp_path}:/repo:ro" in orden
+    assert "--network none" in " ".join(orden)
+    assert orden[-1] == "semgrep"
 
 
 def test_un_escaner_que_no_esta_en_la_lista(lanzar: Lanzador, tmp_path: Path) -> None:
@@ -115,6 +80,7 @@ def test_los_workflows_de_todas_las_carpetas(lanzar: Lanzador, tmp_path: Path) -
     assert zizmor[-2:] == [".", "plantilla"]
     assert "--network" in actionlint
     assert "--network" not in zizmor, "zizmor pregunta a GitHub: sin red no miraria las Actions"
+    assert "GH_TOKEN" in zizmor
 
 
 def test_una_carpeta_sin_workflows_no_pasa_por_buena(lanzar: Lanzador, tmp_path: Path) -> None:

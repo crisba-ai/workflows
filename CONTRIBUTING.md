@@ -8,7 +8,8 @@ camino está en [`SECURITY.md`](SECURITY.md).
 1. **Rama** `<tipo>/<descripción>` desde `main` al día.
 2. **La prueba primero.** Lo que se rompe aquí se rompe en todos los repos que llaman.
 3. **La puerta local en verde**: `uv run scripts/check.py`. Los escáneres de verdad
-   necesitan Docker y los prueba la CI (`uv run pytest -m contenedores`).
+   necesitan Docker y los prueba la CI (`uv run pytest -m contenedores`, con las reglas de
+   Semgrep bajadas: `git submodule update --init`).
 4. **Commit firmado y PR**, con las secciones de
    [`.github/pull_request_template.md`](.github/pull_request_template.md): el título y
    la descripción son el commit que queda en `main`, sin tildes y a 72 columnas.
@@ -33,9 +34,10 @@ de Actions y lo demás de *Settings* están en `scripts/github-configurar.sh`;
 
 ## Subir una herramienta
 
-Dependabot abre un PR por escáner y otro para uv. Se lee qué trae la versión, y se
-fusiona si la CI sale en verde. La puerta `edad` lo frena hasta que la imagen cumple
-siete días, y dice cuándo: entonces basta con volver a lanzarla.
+Dependabot abre un PR por escáner, otro para uv y otro para las reglas de Semgrep. Se
+lee qué trae la versión, y se fusiona si la CI sale en verde. La puerta `edad` lo frena
+hasta que la imagen cumple siete días, y dice cuándo: entonces basta con volver a
+lanzarla.
 
 ## Versiones
 

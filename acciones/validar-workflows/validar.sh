@@ -3,7 +3,7 @@
 #   - actionlint: que esten bien escritos, tambien el shell de cada "run";
 #   - zizmor: que sean seguros (Actions sin fijar por SHA, inyeccion de texto en
 #     "run", permisos o credenciales de mas...), y tambien dependabot.yml y las
-#     acciones propias. Es la unica herramienta con red: pregunta a GitHub si cada
+#     acciones propias. Con red y con el token del job: pregunta a GitHub si cada
 #     SHA es de verdad de su repo y si alguna Action tiene avisos de seguridad.
 # Las excepciones de cada repo van en su .github/actionlint.yaml y .github/zizmor.yml.
 set -euo pipefail
@@ -29,5 +29,5 @@ done
 # Las dos, aunque la primera falle: asi se ve todo de una vez.
 fallos=0
 herramienta actionlint -color "${workflows[@]}" || fallos=1
-herramienta --con-red zizmor --color always --cache-dir /tmp "${carpetas[@]}" || fallos=1
+herramienta --con-red --con-token zizmor --color always --cache-dir /tmp "${carpetas[@]}" || fallos=1
 exit "$fallos"

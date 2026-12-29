@@ -9,6 +9,26 @@ borran ni se mueven (ver [`CONTRIBUTING.md`](CONTRIBUTING.md#versiones)).
 
 ## [Sin publicar]
 
+### Added
+
+- `seguridad.yml` mira también las dependencias de cada `uv.lock` (osv-scanner):
+  vulnerabilidades conocidas y licencias. Solo para el PR que trae el problema; lo que ya
+  estaba en `main` sale como aviso.
+- `seguridad.yml` mira también el código (Semgrep): fallos de seguridad como una consulta
+  SQL armada con texto del usuario, o una petición a la dirección que él diga.
+- Las dos admiten excepciones, siempre con su motivo
+  ([cómo](README.md#excepciones)).
+
+### Changed
+
+- El ejemplo del README ya no cancela nada que haga falta: en `main`, cada commit acaba su
+  CI, y las puertas de un PR no se cancelan. Conviene copiarlo en quien llama.
+
+#### Al actualizar
+
+- La primera CI con esta versión mira todo el código que ya había. Lo que encuentre se
+  arregla en ese mismo PR, o lleva su excepción. De las dependencias de antes, solo avisa.
+
 ## v0.1.0 (2026-12-28)
 
 Primera versión.

@@ -1,6 +1,6 @@
-# Reutilizable: secretos en todo el historial de git, y los workflows del repo.
-# Un solo job, y no uno por herramienta: cada job arranca una maquina, y en un
-# repo privado se cobra por minutos enteros.
+# Reutilizable: secretos en todo el historial de git, dependencias, codigo y
+# workflows del repo. Un solo job, y no uno por herramienta: cada job arranca una
+# maquina, y en un repo privado se cobra por minutos enteros.
 
 name: Seguridad
 
@@ -31,8 +31,16 @@ jobs:
       - name: Secretos en todo el historial
         uses: $/acciones/secretos
 
-      # Aunque lo de arriba falle: asi el PR muestra de una vez todo lo que hay
-      # que arreglar.
+      # Cada paso, aunque falle el anterior: asi el PR muestra de una vez todo lo
+      # que hay que arreglar.
+      - name: Dependencias sin vulnerabilidades y con licencia permitida
+        if: ${{ !cancelled() }}
+        uses: $/acciones/dependencias
+
+      - name: Codigo sin fallos de seguridad conocidos
+        if: ${{ !cancelled() }}
+        uses: $/acciones/codigo
+
       - name: Los workflows, correctos y seguros
         if: ${{ !cancelled() }}
         uses: $/acciones/validar-workflows

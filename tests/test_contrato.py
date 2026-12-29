@@ -103,7 +103,8 @@ def test_los_checks_que_exige_main_existen() -> None:
 def test_cada_escaner_va_por_version_y_digest() -> None:
     lineas = (RAIZ / "herramientas/Dockerfile").read_text(encoding="utf-8").splitlines()
     imagenes = [linea for linea in lineas if linea and not linea.startswith("#")]
-    assert [linea.split(" AS ")[1] for linea in imagenes] == ["gitleaks", "actionlint", "zizmor"]
+    nombres = [linea.split(" AS ")[1] for linea in imagenes]
+    assert nombres == ["gitleaks", "actionlint", "zizmor", "osv-scanner", "semgrep"]
     assert len(imagenes_nuevas("\n".join(f"+{linea}" for linea in imagenes))) == len(imagenes)
     assert all(re.search(r"^FROM \S+:\S+@sha256:", linea) for linea in imagenes)
 
@@ -123,3 +124,13 @@ def test_el_readme_dice_la_verdad() -> None:
     assert all(f"`{nombre}`" in README for nombre in nombres)
     entradas = leer(WORKFLOWS / "seguridad.yml")["on"]["workflow_call"]["inputs"]
     assert all(f"`{entrada}`" in README for entrada in entradas)
+
+
+def test_que_carreras_se_cancelan() -> None:
+    # Una puerta cancelada deja al PR sin su check, y una CI de main cancelada, a su commit.
+    ejemplos = [yaml.safe_load(e) for e in re.findall(r"```yaml\n(.*?)```", README, re.DOTALL)]
+    concurrencia = {ejemplo["name"]: ejemplo.get("concurrency") for ejemplo in ejemplos}
+    for nombre, archivo in (("CI", "ci.yml"), ("PR", "pr.yml")):
+        assert leer(WORKFLOWS / archivo).get("concurrency") == concurrencia[nombre]
+    assert concurrencia["PR"] is None
+    assert "github.event.pull_request.number || github.run_id" in concurrencia["CI"]["group"]
