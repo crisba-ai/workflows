@@ -9,6 +9,8 @@ borran ni se mueven (ver [`CONTRIBUTING.md`](CONTRIBUTING.md#versiones)).
 
 ## [Sin publicar]
 
+## v0.3.0 (2026-12-29)
+
 ### Added
 
 - `imagen.yml`: construye la imagen de contenedor de un proyecto, en x64 y en arm64; la
