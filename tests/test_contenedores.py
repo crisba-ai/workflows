@@ -1,14 +1,22 @@
-"""Los escaneres de verdad, en su contenedor: tienen que encontrar lo que se les pone.
+"""Las herramientas de verdad, en su contenedor.
 
-Un escaner roto y un repo limpio dicen lo mismo: "nada". Estas pruebas los distinguen.
+Un escaner roto y un repo limpio dicen lo mismo, "nada": aqui cada uno tiene que encontrar lo
+que se le pone. Y una imagen se publica entera, en un registro de usar y tirar.
 Necesitan Docker: ``uv run pytest -m contenedores``. Las corre la CI.
 """
 
+import json
+import os
 import random
+import re
 import string
 import subprocess
+import tarfile
+from collections.abc import Iterator
 from pathlib import Path
 
+import empaquetar
+import publicar
 import pytest
 from ayudas import RAIZ, git, repo_con
 
@@ -291,3 +299,81 @@ reason = "Es una prueba."
     codigo, salida = mirar_imagen(otro_commit(repo, nuevo))
     assert codigo == 0, salida
     assert "Paquetes mirados: 2" in salida
+
+
+# ---------------------------------------------------------------- publicar una imagen
+
+
+def docker(*args: str) -> str:
+    """Corre docker, y devuelve lo que contesta."""
+    hecho = subprocess.run(["docker", *args], check=True, stdout=subprocess.PIPE, text=True)
+    return hecho.stdout.strip()
+
+
+@pytest.fixture
+def registro_local() -> Iterator[str]:
+    """Un registro de imagenes de usar y tirar, que solo se ve desde esta maquina."""
+    imagen = empaquetar.imagen_de("registro")
+    contenedor = docker("run", "--detach", "--rm", "--publish", "127.0.0.1::5000", imagen)
+    try:
+        yield docker("port", contenedor, "5000/tcp")
+    finally:
+        docker("rm", "--force", contenedor)
+
+
+def test_de_un_commit_a_una_imagen_que_se_puede_usar(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    registro_local: str,
+) -> None:
+    # Un repo como los que llaman: con algo que su .dockerignore deja fuera de la imagen.
+    mas = {"raiz/nota.txt": "Fuera.", ".dockerignore": "raiz/nota.txt\n", ".gitignore": "*.tmp\n"}
+    repo = repo_con(tmp_path / "repo", proyecto(LIMPIA, **mas))
+    git(repo, "remote", "add", "origin", "https://github.com/Duena/Proyecto")
+    commit = git(repo, "rev-parse", "HEAD")
+    # GitHub, que dice que ese paquete no existe todavia.
+    gh = tmp_path / "bin/gh"
+    gh.parent.mkdir()
+    gh.write_text('#!/bin/sh\necho "gh: Not Found (HTTP 404)" >&2\nexit 1\n', encoding="utf-8")
+    gh.chmod(0o755)
+    monkeypatch.chdir(repo)
+    monkeypatch.setenv("PATH", f"{gh.parent}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("GITHUB_ACTOR", "alguien")
+    monkeypatch.setenv("GH_TOKEN", "no-hace-falta")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "salidas"))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "resumen.md"))
+    quien = ["--repo", "Duena/Proyecto", "--commit", commit]
+    empaquetar_en = [*quien, "--constructor", "https://github.com/prueba"]
+
+    donde = []
+    for arquitectura in ("amd64", "arm64"):
+        monkeypatch.setenv("DOCKER_DEFAULT_PLATFORM", f"linux/{arquitectura}")
+        salida, en_docker = tmp_path / arquitectura, f"imagen:{arquitectura}"
+        assert empaquetar.main([*empaquetar_en, str(salida), en_docker]) == 0
+        imagen = empaquetar.leer(salida)
+        assert imagen.plataforma == f"linux/{arquitectura}"
+        donde.append(f"{salida}@{imagen.digest}")
+        # En Docker queda esa, con lo que tiene que llevar y nada mas.
+        contenedor = docker("create", en_docker, "nada")
+        docker("export", "--output", str(tmp_path / "dentro.tar"), contenedor)
+        docker("rm", contenedor)
+        with tarfile.open(tmp_path / "dentro.tar") as dentro:
+            assert {"etc/os-release", "nota.txt"} & set(dentro.getnames()) == {"etc/os-release"}
+        como = imagen.certificados[empaquetar.PROVENANCE]
+        assert como["runDetails"]["builder"]["id"] == "https://github.com/prueba"
+        # Ni el evento de GitHub ni quien lo lanzo: ahi va el correo de quien hace el push.
+        assert "github_" not in json.dumps(como["buildDefinition"]["internalParameters"])
+
+    # Con un archivo que no esta en el commit no vale, ni aunque git lo ignore.
+    (repo / "algo.tmp").write_text("a", encoding="utf-8")
+    assert empaquetar.main([*empaquetar_en, str(tmp_path / "sucia"), "imagen:sucia"]) == 1
+    assert f"Proyecto en {commit}-dirty, y tenia que ser de" in capsys.readouterr().out
+
+    monkeypatch.delenv("DOCKER_DEFAULT_PLATFORM")
+    assert publicar.main([*quien, "--registro", registro_local, *donde]) == 0
+    [publicada] = re.findall(
+        r"^imagen=(.*)$", (tmp_path / "salidas").read_text("utf-8"), re.MULTILINE
+    )
+    codigo, dicho = correr(tmp_path, "tests/usar-imagen.sh", publicada, commit)
+    assert codigo == 0, dicho

@@ -15,7 +15,7 @@ updates:
     cooldown:
       default-days: 7
 
-  # Los escaneres, uno por PR: una version nueva puede traer reglas nuevas que
+  # Las herramientas, una por PR: un escaner nuevo puede traer reglas nuevas que
   # pidan arreglar algo. La espera no sirve con ghcr.io, que no da la fecha de
   # cada etiqueta: la edad de la imagen la mira la puerta "edad".
   - package-ecosystem: docker

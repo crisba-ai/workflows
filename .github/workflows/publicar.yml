@@ -1,0 +1,139 @@
+# Reutilizable: publica en GHCR la imagen de contenedor de un proyecto, la de un commit
+# de main. La construye en x64 y en arm64, la prueba, mira sus vulnerabilidades y sube
+# esa misma, con su SBOM y su provenance. Se despliega por digest: la salida "imagen".
+#
+# Es el unico de este repo que pide escribir, y solo en el registro de imagenes. Lo hace
+# un job que no corre nada del proyecto (docs/decisiones/0006).
+#
+# Espera del repo que lo llama lo mismo que imagen.yml.
+
+name: Publicar
+
+on:
+  workflow_call:
+    inputs:
+      carpeta:
+        description: La carpeta del Dockerfile. La raiz es "."
+        type: string
+        default: "."
+      etapa:
+        description: La etapa del Dockerfile que se construye. Vacia, la ultima.
+        type: string
+        default: ""
+      nombre:
+        description: Si el repo publica mas de una imagen, como se llama esta. Vacio, como el repo.
+        type: string
+        default: ""
+    outputs:
+      imagen:
+        description: La imagen publicada, con su digest. Es lo que se despliega.
+        value: ${{ jobs.publicar.outputs.imagen }}
+
+permissions: {}
+
+jobs:
+  construir:
+    name: Construir en ${{ matrix.arquitectura }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arquitectura: x64
+            runner: ubuntu-24.04
+          - arquitectura: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    # Cada arquitectura rellena la suya: GitHub descarta la que queda vacia.
+    outputs:
+      x64: ${{ matrix.arquitectura == 'x64' && steps.empaquetar.outputs.digest || '' }}
+      arm64: ${{ matrix.arquitectura == 'arm64' && steps.empaquetar.outputs.digest || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # con el commit anterior, para saber que trae este
+          persist-credentials: false
+
+      - name: Construirla
+        id: empaquetar
+        uses: $/acciones/empaquetar
+        with:
+          carpeta: ${{ inputs.carpeta }}
+          etapa: ${{ inputs.etapa }}
+          nombre: ${{ inputs.nombre }}
+          constructor: ${{ job.workflow_ref }}
+
+      # Primero se guarda y luego se prueba: nada de lo que corra al probarla puede
+      # cambiar ya la que se va a publicar.
+      - name: Guardarla para el job que publica
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: imagen-${{ matrix.arquitectura }}${{ inputs.nombre && format('-{0}', inputs.nombre) }}
+          path: ${{ steps.empaquetar.outputs.carpeta }}
+          if-no-files-found: error
+          compression-level: 0 # las capas ya van comprimidas
+          retention-days: 1
+
+      - name: Probarla
+        uses: $/acciones/imagen
+        with:
+          carpeta: ${{ inputs.carpeta }}
+          etapa: ${{ inputs.etapa }}
+          imagen: imagen:ci
+
+  publicar:
+    name: Publicar
+    needs: [construir]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write # GHCR. Es la unica escritura, y aqui no corre nada del proyecto
+    outputs:
+      imagen: ${{ steps.publicar.outputs.imagen }}
+    steps:
+      - name: La imagen de x64
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: imagen-x64${{ inputs.nombre && format('-{0}', inputs.nombre) }}
+          path: ${{ runner.temp }}/x64
+
+      - name: La imagen de arm64
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: imagen-arm64${{ inputs.nombre && format('-{0}', inputs.nombre) }}
+          path: ${{ runner.temp }}/arm64
+
+      - name: Publicarla
+        id: publicar
+        uses: $/acciones/publicar
+        with:
+          carpeta: ${{ runner.temp }}
+          x64: ${{ needs.construir.outputs.x64 }}
+          arm64: ${{ needs.construir.outputs.arm64 }}
+          nombre: ${{ inputs.nombre }}
+
+      # Si falla, la imagen ya esta publicada: queda dicho en la carrera, y la siguiente
+      # publicacion lo vuelve a intentar.
+      - name: Borrar las viejas que ya no usa nadie
+        continue-on-error: true
+        uses: $/acciones/limpiar
+        with:
+          imagen: ${{ steps.publicar.outputs.nombre }}
+
+  # Un solo resultado, como los demas workflows (docs/decisiones/0002).
+  resultado:
+    name: Resultado
+    if: ${{ always() }}
+    needs: [construir, publicar]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Todo lo anterior en verde
+        env:
+          RESULTADOS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTADOS"
+          for r in $RESULTADOS; do [ "$r" = success ] || exit 1; done

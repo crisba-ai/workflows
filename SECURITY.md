@@ -16,9 +16,13 @@ del [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Lo que ya hace este repo
 
-- **Permisos**: los *workflows* piden solo lectura, y no reciben secretos.
+- **Permisos**: los *workflows* piden solo lectura, y no reciben secretos. El único que
+  escribe es `publicar.yml`, y solo en el registro de imágenes, desde un *job* que no corre
+  nada del proyecto.
 - **Cadena de suministro**: Actions por SHA, imágenes por *digest*, dependencias en
   `uv.lock`, y siete días de espera antes de usar una versión nueva.
+- **Las imágenes que publica**: la que se sube es la que pasó las pruebas, con la lista de lo
+  que lleva y el commit del que sale. Todavía no van firmadas.
 - **Escáneres encerrados**: en su contenedor, sin permisos de sistema, con el código de
   solo lectura y sin red, salvo el que consulta a GitHub.
 - **`main` protegida**: solo cambia por PR, con commits firmados y la CI en verde. Las

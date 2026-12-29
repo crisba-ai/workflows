@@ -6,6 +6,8 @@ que se notaria es un PR que no se puede fusionar.
 
 import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -33,11 +35,21 @@ REUTILIZABLES = sorted(
     ruta.name for ruta in WORKFLOWS.glob("*.yml") if "workflow_call" in disparadores(leer(ruta))
 )
 ACCIONES = sorted(ruta.parent.name for ruta in RAIZ.glob("acciones/*/action.yml"))
+RE_SALIDA = re.compile(r"\b(needs|steps)\.([\w-]+)\.outputs\.([\w-]+)")
+RE_HISTORIAL = re.compile(r"fetch-depth: (\d+)")
+# El unico que escribe algo, en que job y donde (docs/decisiones/0006).
+ESCRIBE = {("publicar.yml", "publicar"): {"packages": "write"}}
 
 
 def test_los_que_se_ofrecen() -> None:
     # Quitar uno, o cambiarle el nombre, rompe a quien lo llama: es una version nueva.
-    assert REUTILIZABLES == ["imagen.yml", "puertas.yml", "python.yml", "seguridad.yml"]
+    assert REUTILIZABLES == [
+        "imagen.yml",
+        "publicar.yml",
+        "puertas.yml",
+        "python.yml",
+        "seguridad.yml",
+    ]
 
 
 @pytest.mark.parametrize("nombre", REUTILIZABLES)
@@ -58,13 +70,39 @@ def test_acaba_en_un_job_resultado_que_no_se_puede_saltar(nombre: str) -> None:
 def test_pide_lo_minimo_y_no_se_queda_colgado(nombre: str) -> None:
     workflow = leer(WORKFLOWS / nombre)
     assert workflow["permissions"] == {}
-    for job in workflow["jobs"].values():
-        assert job["permissions"] in ({}, {"contents": "read"})
+    for clave, job in workflow["jobs"].items():
+        if (nombre, clave) in ESCRIBE:
+            assert job["permissions"] == ESCRIBE[nombre, clave]
+        else:
+            assert job["permissions"] in ({}, {"contents": "read"})
         assert job["timeout-minutes"] <= 30
     # Quien llama no tiene que pasar nada: ni secretos ni entradas obligatorias.
     llamada = workflow["on"]["workflow_call"] or {}
     assert "secrets" not in llamada
     assert all("default" in entrada for entrada in llamada.get("inputs", {}).values())
+
+
+def test_donde_se_puede_escribir_no_corre_nada_del_proyecto() -> None:
+    # Ni una orden suelta ni el codigo del repo: solo bajar lo que hizo otro job y publicarlo.
+    pasos = leer(WORKFLOWS / "publicar.yml")["jobs"]["publicar"]["steps"]
+    assert [paso["uses"].partition("@")[0] for paso in pasos] == [
+        "actions/download-artifact",
+        "actions/download-artifact",
+        "$/acciones/publicar",
+        "$/acciones/limpiar",
+    ]
+
+
+def test_la_que_se_prueba_es_la_que_se_publica() -> None:
+    # Se guarda antes de correr nada del proyecto, que ya no la puede cambiar.
+    pasos = leer(WORKFLOWS / "publicar.yml")["jobs"]["construir"]["steps"]
+    assert [paso["uses"].partition("@")[0] for paso in pasos] == [
+        "actions/checkout",
+        "$/acciones/empaquetar",
+        "actions/upload-artifact",
+        "$/acciones/imagen",
+    ]
+    assert pasos[-1]["with"]["imagen"] == "imagen:ci"
 
 
 def referencias(ruta: Path) -> list[tuple[str, dict[str, Any]]]:
@@ -96,15 +134,75 @@ def test_lo_propio_existe_y_recibe_sus_entradas() -> None:
     assert usadas == set(ACCIONES), "hay acciones que nadie usa"
 
 
+def salidas(referencia: str) -> set[str] | None:
+    """Las salidas de algo de este repo; de lo ajeno no se sabe."""
+    if not referencia.startswith("$/"):
+        return None
+    destino = RAIZ / referencia[2:]
+    if destino.suffix == ".yml":
+        return set((leer(destino)["on"]["workflow_call"] or {}).get("outputs", {}))
+    return set(leer(destino / "action.yml").get("outputs", {}))
+
+
+def test_las_salidas_que_se_leen_existen() -> None:
+    # Una que no existe no da error: llega vacia.
+    leidas = 0
+    for ruta in WORKFLOWS.glob("*.yml"):
+        jobs = leer(ruta)["jobs"]
+        for job in jobs.values():
+            dan = {("needs", otro): salidas(jobs[otro].get("uses", "")) for otro in jobs}
+            for paso in job.get("steps", []):
+                dan["steps", paso.get("id")] = salidas(paso.get("uses", ""))
+            for de, quien, cual in RE_SALIDA.findall(json.dumps(job)):
+                if (hay := dan[de, quien]) is not None:
+                    assert cual in hay, f"{ruta.name}: {de}.{quien}.outputs.{cual}"
+                    leidas += 1
+    assert leidas
+
+
+def historial_que_pide(accion: str) -> int | None:
+    """Cuantos commits necesita una accion, segun lo que ella misma dice si le faltan (0, todos)."""
+    codigo = [r for r in (RAIZ / "acciones" / accion).glob("*.*") if r.suffix in {".py", ".sh"}]
+    [*pide] = {int(n) for r in codigo for n in RE_HISTORIAL.findall(r.read_text("utf-8"))}
+    assert len(pide) <= 1, accion
+    return pide[0] if pide else None
+
+
+def test_cada_job_baja_el_historial_que_piden_sus_acciones() -> None:
+    # Por defecto, checkout baja un solo commit. En un clon entero no se nota que falta el resto.
+    miradas = set()
+    for ruta in WORKFLOWS.glob("*.yml"):
+        for clave, job in leer(ruta)["jobs"].items():
+            baja = 1
+            for paso in job.get("steps", []):
+                que, _, accion = str(paso.get("uses", "")).partition("/acciones/")
+                if que.startswith("actions/checkout@"):
+                    baja = paso.get("with", {}).get("fetch-depth", 1)
+                elif que == "$" and (pide := historial_que_pide(accion)) is not None:
+                    assert baja == 0 or 0 < pide <= baja, f"{ruta.name}, {clave}: {accion}"
+                    miradas.add(accion)
+    assert miradas == {"imagen", "secretos"}
+
+
+@pytest.mark.parametrize("guion", sorted(RAIZ.glob("acciones/*/*.py")), ids=lambda g: g.name)
+def test_cada_guion_arranca_solo(guion: Path) -> None:
+    # Como lo lanza su accion: sin las carpetas que pytest pone por su cuenta en el camino.
+    cargar = "import runpy, sys; runpy.run_path(sys.argv[1])"
+    subprocess.run([sys.executable, "-I", "-c", cargar, str(guion)], check=True)
+
+
 def test_los_checks_que_exige_main_existen() -> None:
     comprobar_checks(RAIZ)
 
 
-def test_cada_escaner_va_por_version_y_digest() -> None:
+def test_cada_herramienta_va_por_version_y_digest() -> None:
     lineas = (RAIZ / "herramientas/Dockerfile").read_text(encoding="utf-8").splitlines()
     imagenes = [linea for linea in lineas if linea and not linea.startswith("#")]
     nombres = [linea.split(" AS ")[1] for linea in imagenes]
-    assert nombres == ["gitleaks", "actionlint", "zizmor", "osv-scanner", "semgrep"]
+    assert nombres == [
+        *("gitleaks", "actionlint", "zizmor", "osv-scanner", "semgrep"),
+        *("buildkit", "syft", "registro"),
+    ]
     assert len(imagenes_nuevas("\n".join(f"+{linea}" for linea in imagenes))) == len(imagenes)
     assert all(re.search(r"^FROM \S+:\S+@sha256:", linea) for linea in imagenes)
 
@@ -118,7 +216,7 @@ def test_el_readme_dice_la_verdad() -> None:
         f"{job['name']} / Resultado"
         for ejemplo in ejemplos
         for job in ejemplo.get("jobs", {}).values()
-        if "uses" in job
+        if "uses" in job and "== 'push'" not in job.get("if", "")
     }
     assert nombres == {
         f"{nombre} / Resultado" for nombre in ("Calidad", "Seguridad", "Imagen", "Puertas")
@@ -127,6 +225,23 @@ def test_el_readme_dice_la_verdad() -> None:
     for nombre in REUTILIZABLES:
         entradas = (leer(WORKFLOWS / nombre)["on"]["workflow_call"] or {}).get("inputs", {})
         assert all(f"`{entrada}`" in README for entrada in entradas), nombre
+
+
+def test_el_readme_da_permiso_de_escritura_solo_a_publicar() -> None:
+    ejemplos = [yaml.safe_load(e) for e in re.findall(r"```yaml\n(.*?)```", README, re.DOTALL)]
+    con_permisos = {}
+    for ejemplo in ejemplos:
+        assert ejemplo["permissions"] == {"contents": "read"}
+        for job in ejemplo["jobs"].values():
+            if "permissions" in job:
+                con_permisos[job["name"]] = (job["if"], job["permissions"])
+    # Solo en main: el check de un PR no puede escribir nada.
+    assert con_permisos == {
+        "Publicar": (
+            "${{ github.event_name == 'push' }}",
+            {"contents": "read", "packages": "write"},
+        )
+    }
 
 
 def test_que_carreras_se_cancelan() -> None:

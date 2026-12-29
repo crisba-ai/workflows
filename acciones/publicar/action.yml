@@ -1,0 +1,44 @@
+name: Publicar
+description: Sube a GHCR la imagen que dejo la accion empaquetar en cada arquitectura.
+
+inputs:
+  carpeta:
+    description: Donde estan las carpetas x64 y arm64, cada una con su imagen.
+    required: true
+  x64:
+    description: El digest de la de x64, que dijo quien la construyo.
+    required: true
+  arm64:
+    description: El de la de arm64.
+    required: true
+  nombre:
+    description: Si el repo publica mas de una imagen, como se llama esta. Vacio, como el repo.
+    default: ""
+  token:
+    description: Necesita packages write.
+    default: ${{ github.token }}
+
+outputs:
+  nombre:
+    description: Donde queda, sin etiqueta ni digest.
+    value: ${{ steps.publicar.outputs.nombre }}
+  imagen:
+    description: La imagen con su digest. Es lo que se despliega.
+    value: ${{ steps.publicar.outputs.imagen }}
+
+runs:
+  using: composite
+  steps:
+    - name: Subirla
+      id: publicar
+      shell: bash
+      env:
+        CARPETA: ${{ inputs.carpeta }}
+        X64: ${{ inputs.x64 }}
+        ARM64: ${{ inputs.arm64 }}
+        NOMBRE: ${{ inputs.nombre }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: >-
+        python3 -I -u "$GITHUB_ACTION_PATH/publicar.py"
+        --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --nombre "$NOMBRE"
+        "$CARPETA/x64@$X64" "$CARPETA/arm64@$ARM64"

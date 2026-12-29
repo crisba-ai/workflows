@@ -1,0 +1,51 @@
+name: Empaquetar
+description: Construye la imagen de un proyecto lista para publicar, con su SBOM y su provenance.
+
+inputs:
+  carpeta:
+    description: La carpeta del Dockerfile. La raiz es "."
+    default: "."
+  etapa:
+    description: La etapa del Dockerfile que se construye. Vacia, la ultima.
+    default: ""
+  nombre:
+    description: Si el repo publica mas de una imagen, como se llama esta. Vacio, como el repo.
+    default: ""
+  constructor:
+    description: El workflow que la construye, para su provenance (job.workflow_ref).
+    required: true
+  repo:
+    description: El repo del que tiene que salir.
+    default: ${{ github.repository }}
+  commit:
+    description: El commit del que tiene que salir, entero.
+    default: ${{ github.sha }}
+
+outputs:
+  carpeta:
+    description: Donde queda, en formato OCI.
+    value: ${{ steps.empaquetar.outputs.carpeta }}
+  digest:
+    description: Su digest.
+    value: ${{ steps.empaquetar.outputs.digest }}
+
+runs:
+  using: composite
+  steps:
+    # Queda tambien en Docker, como imagen:ci, para probarla. El Python del runner: solo usa la
+    # biblioteca estandar, y con -I no carga nada del repo.
+    - name: Construirla con sus certificados
+      id: empaquetar
+      shell: bash
+      env:
+        CARPETA: ${{ inputs.carpeta }}
+        ETAPA: ${{ inputs.etapa }}
+        NOMBRE: ${{ inputs.nombre }}
+        CONSTRUCTOR: https://github.com/${{ inputs.constructor }}
+        REPO: ${{ inputs.repo }}
+        COMMIT: ${{ inputs.commit }}
+      run: >-
+        python3 -I -u "$GITHUB_ACTION_PATH/empaquetar.py"
+        --repo "$REPO" --commit "$COMMIT" --constructor "$CONSTRUCTOR"
+        --carpeta "$CARPETA" --etapa "$ETAPA" --nombre "$NOMBRE"
+        "$RUNNER_TEMP/imagen" imagen:ci
