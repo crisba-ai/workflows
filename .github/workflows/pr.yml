@@ -9,9 +9,8 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+# Sin "concurrency": tardan segundos, y cancelar una no ahorra nada. Una
+# cancelada, en cambio, puede dejar al PR sin el resultado que exige main.
 
 jobs:
   puertas:

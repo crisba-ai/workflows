@@ -1,0 +1,4 @@
+[submodule "acciones/codigo/reglas"]
+	path = acciones/codigo/reglas
+	url = https://github.com/semgrep/semgrep-rules.git
+	branch = develop

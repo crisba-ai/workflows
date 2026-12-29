@@ -9,7 +9,7 @@ copiarse en todos.
 | *Workflow* | Qué comprueba | Qué espera del repo que lo llama |
 |---|---|---|
 | [`python.yml`](.github/workflows/python.yml) | La puerta local del proyecto (formato, tipos, pruebas…), en x64 y en arm64 | `uv.lock` y `scripts/check.py`, la misma orden que corre cada persona en su máquina |
-| [`seguridad.yml`](.github/workflows/seguridad.yml) | Secretos en todo el historial de git (gitleaks), y los *workflows*: que estén bien escritos (actionlint) y que sean seguros (zizmor) | Nada. Si tiene *workflows* también en otra carpeta, la entrada `carpetas` |
+| [`seguridad.yml`](.github/workflows/seguridad.yml) | Secretos en todo el historial de git (gitleaks); vulnerabilidades y licencias de las dependencias de cada `uv.lock` (osv-scanner); fallos de seguridad en el código (Semgrep); y los *workflows*: que estén bien escritos (actionlint) y que sean seguros (zizmor) | Nada. Si tiene *workflows* también en otra carpeta, la entrada `carpetas` |
 | [`puertas.yml`](.github/workflows/puertas.yml) | Que el PR cumple las reglas del repo: título, rama, crédito a una IA, *changelog*, edad de las imágenes nuevas y *checks* obligatorios ([detalle](acciones/puertas/puertas.py)) | `.github/puertas.toml`; opcionales, `CHANGELOG.md` y `.github/rulesets/main.json` |
 
 Los tres piden solo permiso de lectura, no reciben ningún secreto y acaban en un *job*
@@ -34,8 +34,9 @@ on:
 permissions:
   contents: read
 
+# Un push nuevo a un PR cancela la CI del anterior; en main, cada commit acaba la suya.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -49,7 +50,8 @@ jobs:
 ```
 
 `.github/workflows/pr.yml`, aparte porque también corre al editar el título o la
-descripción del PR:
+descripción del PR. Sin `concurrency`: una puerta cancelada puede dejar al PR sin el
+resultado que exige `main`.
 
 ```yaml
 name: PR
@@ -60,10 +62,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
 
 jobs:
   puertas:
@@ -86,6 +84,51 @@ visibles = ["src/", "pyproject.toml"]
 no_visibles = []
 ```
 
+## Dependencias: qué para un PR
+
+- **Vulnerabilidades y licencias, solo las que trae el PR.** Lo que ya estaba en `main`
+  sale como aviso: una vulnerabilidad publicada hoy no puede parar un PR que no tiene
+  que ver. De lo que ya está en `main` avisa Dependabot, cada día: hay que tener
+  encendidas sus alertas.
+- **Licencias permitidas**: las que dejan usar el paquete en un proyecto cerrado sin más
+  que citar al autor (MIT, BSD, Apache-2.0…) y la MPL-2.0. La lista está en
+  [`dependencias.py`](acciones/dependencias/dependencias.py). Las demás (LGPL, GPL,
+  desconocida…) las decide una persona, con una excepción.
+- **Qué sale del repo**: el nombre y la versión de los paquetes que vienen de PyPI, que se
+  preguntan a osv.dev y deps.dev. El propio proyecto y lo que viene de git, de una carpeta
+  o de otro índice se quitan antes; esto último sale en un aviso, porque queda sin mirar.
+
+## Excepciones
+
+Van en el repo que las necesita, y siempre con su motivo: sin él, la CI falla.
+
+**Una dependencia**, en un `osv-scanner.toml` junto a su `uv.lock`:
+
+```toml
+[[PackageOverrides]]
+name = "un-paquete"
+ecosystem = "PyPI"
+license.ignore = true
+reason = "Se usa sin modificar, como biblioteca: la LGPL lo permite."
+
+# Callar una vulnerabilidad pide además hasta cuándo.
+[[IgnoredVulns]]
+id = "GHSA-xxxx-xxxx-xxxx"
+effectiveUntil = 2027-03-01
+reason = "Está en una función que no se usa; se revisa con la próxima versión."
+```
+
+**Un sitio del código**, con el nombre de la regla, en la línea que señala la CI o en un
+comentario justo encima:
+
+```python
+subprocess.run(orden)  # nosemgrep: dangerous-subprocess-use -- la orden es fija
+```
+
+Lo que Semgrep se salta (pruebas, dependencias copiadas…) se cambia con un
+`.semgrepignore`; y las de los *workflows*, en `.github/actionlint.yaml` y
+`.github/zizmor.yml`.
+
 ## Cómo se cuida
 
 - **Este repo pasa por sus propios *workflows***: cada PR prueba lo que recibirán los
@@ -93,10 +136,13 @@ no_visibles = []
 - **Cada escáner demuestra que detecta.** La CI le da un problema puesto a propósito,
   y tiene que encontrarlo: uno roto y un repo limpio dicen lo mismo, «nada».
 - **Los escáneres corren encerrados**: el código, de solo lectura; sin permisos de
-  sistema; y sin red, salvo zizmor, que pregunta a GitHub por las Actions
+  sistema; y sin red, salvo dos: zizmor, que pregunta a GitHub por las Actions, y
+  osv-scanner, que no ve el código, solo la lista de paquetes
   ([decisión 0003](docs/decisiones/0003-escaneres-encerrados.md)).
 - **Todo fijado**: las Actions, por SHA; las imágenes, por versión y *digest*; las
-  dependencias, en `uv.lock`. Lo sube Dependabot, con siete días de espera.
+  dependencias, en `uv.lock`; las reglas de Semgrep, por commit
+  ([decisión 0004](docs/decisiones/0004-osv-scanner-y-semgrep.md)). Lo sube Dependabot,
+  con siete días de espera.
 
 Cómo entra un cambio y qué significa cada versión, en
 [`CONTRIBUTING.md`](CONTRIBUTING.md). Por qué es así, en

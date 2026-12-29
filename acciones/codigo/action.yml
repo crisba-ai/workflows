@@ -1,0 +1,16 @@
+name: Codigo
+description: Fallos de seguridad en el codigo, con Semgrep y las reglas que fija este repo.
+
+runs:
+  using: composite
+  steps:
+    # El Python del runner: solo usa la biblioteca estandar. Con -I, nada de lo
+    # que haya en el repo del PR se puede colar como modulo; con -u, el registro
+    # sale en orden con lo que dice el escaner.
+    - name: codigo.py
+      shell: bash
+      env:
+        # El commit de ESTE repo que esta corriendo, no el del que llama.
+        REPO: ${{ job.workflow_repository }}
+        COMMIT: ${{ job.workflow_sha }}
+      run: python3 -I -u "$GITHUB_ACTION_PATH/codigo.py"

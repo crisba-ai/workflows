@@ -32,10 +32,49 @@ jobs:
 """
 
 
+LOCK = """version = 1
+revision = 3
+requires-python = ">=3.12"
+
+[[package]]
+name = "jinja2"
+version = "2.4.1"
+source = { registry = "https://pypi.org/simple" }
+
+[[package]]
+name = "jinja2-ansible-filters"
+version = "1.3.2"
+source = { registry = "https://pypi.org/simple" }
+"""
+EXCEPCIONES = """[[PackageOverrides]]
+name = "jinja2"
+vulnerability.ignore = true
+effectiveUntil = 2099-01-01
+reason = "Es una prueba."
+
+[[PackageOverrides]]
+name = "jinja2-ansible-filters"
+license.ignore = true
+reason = "Es una prueba."
+"""
+APP = """import subprocess
+
+from flask import Flask, request
+
+app = Flask(__name__)
+
+
+@app.get("/")
+def ver() -> str:
+    return subprocess.run(request.args["orden"], shell=True)
+"""
+
+
 def correr(carpeta: Path, script: str) -> tuple[int, str]:
     """Corre un script de este repo sobre una carpeta: con que codigo acaba y que dice."""
+    con = ["python3", "-I"] if script.endswith(".py") else ["bash"]
     resultado = subprocess.run(
-        ["bash", str(RAIZ / script)],
+        [*con, str(RAIZ / script)],
         cwd=carpeta,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -104,3 +143,48 @@ def test_un_workflow_con_un_problema(tmp_path: Path, bien: str, mal: str, aviso:
     codigo, dicho = correr(repo, "acciones/validar-workflows/validar.sh")
     assert codigo != 0, dicho
     assert aviso in dicho
+
+
+def test_una_dependencia_vulnerable_y_una_licencia_que_no_se_permite(tmp_path: Path) -> None:
+    repo = repo_con(tmp_path / "repo", {"uv.lock": LOCK})
+    codigo, dicho = correr(repo, "acciones/dependencias/dependencias.py")
+    assert codigo == 1, dicho
+    assert "jinja2 2.4.1: https://osv.dev/GHSA-8r7q-cvjq-x353" in dicho
+    assert "jinja2-ansible-filters 1.3.2: licencia GPL-3.0" in dicho
+
+
+def test_las_dos_con_su_excepcion(tmp_path: Path) -> None:
+    archivos = {"uv.lock": LOCK, "osv-scanner.toml": EXCEPCIONES}
+    codigo, dicho = correr(
+        repo_con(tmp_path / "repo", archivos), "acciones/dependencias/dependencias.py"
+    )
+    assert codigo == 0, dicho
+    assert "paquetes mirados, 2" in dicho
+
+
+def test_codigo_con_un_fallo(tmp_path: Path) -> None:
+    archivos = {
+        "app.py": APP,
+        "Dockerfile": 'FROM scratch\nCMD ["app"]\n',
+        ".gitignore": "salida/\n",
+    }
+    repo = repo_con(tmp_path / "repo", archivos)
+    # Lo que git ignora no se mira: si dentro del contenedor git no funciona, saldria.
+    (repo / "salida").mkdir()
+    (repo / "salida/app.py").write_text(APP, encoding="utf-8")
+    codigo, dicho = correr(repo, "acciones/codigo/codigo.py")
+    assert codigo == 1, dicho
+    assert "::error file=app.py,line=10," in dicho
+    assert "subprocess-injection" in dicho
+    assert "::error file=Dockerfile" in dicho
+    assert "salida/app.py" not in dicho
+
+
+def test_codigo_con_su_excepcion(tmp_path: Path) -> None:
+    reglas = "dangerous-subprocess-use, subprocess-injection, subprocess-shell-true"
+    app = APP.replace("shell=True)", f"shell=True)  # nosemgrep: {reglas} -- es una prueba")
+    codigo, dicho = correr(
+        repo_con(tmp_path / "repo", {"app.py": app}), "acciones/codigo/codigo.py"
+    )
+    assert codigo == 0, dicho
+    assert "Archivos mirados: 1." in dicho

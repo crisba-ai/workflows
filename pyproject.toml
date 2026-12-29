@@ -6,7 +6,7 @@ name = "workflows"
 version = "0"
 description = "CI comun: workflows reutilizables de GitHub Actions"
 readme = "README.md"
-# puertas.py corre con el Python de los runners (3.12), sin instalar nada.
+# Los scripts de acciones/ corren con el Python de los runners (3.12), sin instalar nada.
 requires-python = ">=3.12"
 dependencies = []
 
@@ -32,6 +32,8 @@ exclude-newer = "7 days"
 
 [tool.ruff]
 line-length = 100
+# Las reglas de Semgrep son de otro repo, y traen codigo malo a proposito.
+extend-exclude = ["acciones/codigo/reglas"]
 force-exclude = true
 
 [tool.ruff.lint]
@@ -78,7 +80,8 @@ convention = "google"
 strict = true
 python_version = "3.12"
 files = ["acciones", "scripts", "tests"]
-mypy_path = "acciones/puertas:tests"
+exclude = ["^acciones/codigo/reglas/"]
+mypy_path = "acciones/codigo:acciones/dependencias:acciones/puertas:tests"
 warn_unreachable = true
 enable_error_code = [
   "deprecated",
@@ -93,7 +96,7 @@ enable_error_code = [
 [tool.pytest.ini_options]
 minversion = "9.0"
 testpaths = ["tests"]
-pythonpath = ["acciones/puertas", "tests"]
+pythonpath = ["acciones/codigo", "acciones/dependencias", "acciones/puertas", "tests"]
 markers = [
   "contenedores: usa Docker y las imagenes de herramientas/Dockerfile; la corre la CI",
 ]

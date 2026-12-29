@@ -1,0 +1,12 @@
+name: Dependencias
+description: Vulnerabilidades conocidas y licencias de los paquetes de cada uv.lock.
+
+runs:
+  using: composite
+  steps:
+    # El Python del runner: solo usa la biblioteca estandar. Con -I, nada de lo
+    # que haya en el repo del PR se puede colar como modulo; con -u, el registro
+    # sale en orden con lo que dice el escaner.
+    - name: dependencias.py
+      shell: bash
+      run: python3 -I -u "$GITHUB_ACTION_PATH/dependencias.py"
