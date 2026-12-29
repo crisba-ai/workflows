@@ -36,6 +36,7 @@ REUTILIZABLES = sorted(
 )
 ACCIONES = sorted(ruta.parent.name for ruta in RAIZ.glob("acciones/*/action.yml"))
 RE_SALIDA = re.compile(r"\b(needs|steps)\.([\w-]+)\.outputs\.([\w-]+)")
+RE_HISTORIAL = re.compile(r"fetch-depth: (\d+)")
 # El unico que escribe algo, en que job y donde (docs/decisiones/0006).
 ESCRIBE = {("publicar.yml", "publicar"): {"packages": "write"}}
 
@@ -157,6 +158,30 @@ def test_las_salidas_que_se_leen_existen() -> None:
                     assert cual in hay, f"{ruta.name}: {de}.{quien}.outputs.{cual}"
                     leidas += 1
     assert leidas
+
+
+def historial_que_pide(accion: str) -> int | None:
+    """Cuantos commits necesita una accion, segun lo que ella misma dice si le faltan (0, todos)."""
+    codigo = [r for r in (RAIZ / "acciones" / accion).glob("*.*") if r.suffix in {".py", ".sh"}]
+    [*pide] = {int(n) for r in codigo for n in RE_HISTORIAL.findall(r.read_text("utf-8"))}
+    assert len(pide) <= 1, accion
+    return pide[0] if pide else None
+
+
+def test_cada_job_baja_el_historial_que_piden_sus_acciones() -> None:
+    # Por defecto, checkout baja un solo commit. En un clon entero no se nota que falta el resto.
+    miradas = set()
+    for ruta in WORKFLOWS.glob("*.yml"):
+        for clave, job in leer(ruta)["jobs"].items():
+            baja = 1
+            for paso in job.get("steps", []):
+                que, _, accion = str(paso.get("uses", "")).partition("/acciones/")
+                if que.startswith("actions/checkout@"):
+                    baja = paso.get("with", {}).get("fetch-depth", 1)
+                elif que == "$" and (pide := historial_que_pide(accion)) is not None:
+                    assert baja == 0 or 0 < pide <= baja, f"{ruta.name}, {clave}: {accion}"
+                    miradas.add(accion)
+    assert miradas == {"imagen", "secretos"}
 
 
 @pytest.mark.parametrize("guion", sorted(RAIZ.glob("acciones/*/*.py")), ids=lambda g: g.name)
