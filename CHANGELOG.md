@@ -9,6 +9,18 @@ borran ni se mueven (ver [`CONTRIBUTING.md`](CONTRIBUTING.md#versiones)).
 
 ## [Sin publicar]
 
+### Added
+
+- `publicar.yml`: comprueba la imagen de un commit de `main` y publica en GHCR esa misma, para
+  x64 y para arm64, con su SBOM y su *provenance*. Se despliega por el *digest* que deja, y
+  borra las viejas que ya no usa nadie ([detalle](README.md#publicar-la-imagen)).
+
+#### Al actualizar
+
+- Es opcional, y el único que pide un permiso de escritura: `packages: write`, que se le da
+  solo al *job* que lo llama. En ese caso, `imagen.yml` se queda para los PR
+  ([ejemplo](README.md#cómo-se-usan)).
+
 ## v0.3.0 (2026-12-29)
 
 ### Added

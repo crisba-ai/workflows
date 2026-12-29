@@ -26,7 +26,8 @@ de Actions y lo demás de *Settings* están en `scripts/github-configurar.sh`;
 - **El *job* se llama como sea, y `Resultado` lo espera.** Así llega a todos los repos
   sin tocar los *checks* que exige su `main`.
 - **Una herramienta nueva** va en `herramientas/Dockerfile`, por versión y *digest*, con
-  build arm64 y al menos siete días, y se lanza con `herramientas/herramienta.sh`.
+  build arm64 y al menos siete días, y se lanza con `herramientas/herramienta.sh`. Si la lanza
+  otro programa, `herramienta.sh --cual` le dice qué imagen es.
 - **Con su control positivo** en `tests/test_contenedores.py`: un problema puesto a
   propósito que tiene que encontrar.
 - **Acciones y *workflows* de este repo**, con `$/ruta`: apunta siempre a este mismo
@@ -34,7 +35,7 @@ de Actions y lo demás de *Settings* están en `scripts/github-configurar.sh`;
 
 ## Subir una herramienta
 
-Dependabot abre un PR por escáner, otro para uv y otro para las reglas de Semgrep. Se
+Dependabot abre un PR por herramienta, otro para uv y otro para las reglas de Semgrep. Se
 lee qué trae la versión, y se fusiona si la CI sale en verde. La puerta `edad` lo frena
 hasta que la imagen cumple siete días, y dice cuándo: entonces basta con volver a
 lanzarla.

@@ -11,10 +11,12 @@ copiarse en todos.
 | [`python.yml`](.github/workflows/python.yml) | La puerta local del proyecto (formato, tipos, pruebas…), en x64 y en arm64 | `uv.lock` y `scripts/check.py`, la misma orden que corre cada persona en su máquina |
 | [`seguridad.yml`](.github/workflows/seguridad.yml) | Secretos en todo el historial de git (gitleaks); vulnerabilidades y licencias de las dependencias de cada `uv.lock` (osv-scanner); fallos de seguridad en el código (Semgrep); y los *workflows*: que estén bien escritos (actionlint) y que sean seguros (zizmor) | Nada. Si tiene *workflows* también en otra carpeta, la entrada `carpetas` |
 | [`imagen.yml`](.github/workflows/imagen.yml) | Que la imagen de contenedor se construye, con las comprobaciones de Docker; que hace lo que debe; y que el PR no le trae una vulnerabilidad que ya tiene arreglo (osv-scanner). En x64 y en arm64. No la publica | Un `Dockerfile` y, a su lado, `scripts/probar-imagen.sh`: recibe el nombre de la imagen y la etapa, y falla si algo no va. Si no están en la raíz, la entrada `carpeta`; si no se quiere la última etapa, `etapa` |
+| [`publicar.yml`](.github/workflows/publicar.yml) | Lo mismo que `imagen.yml`, en un commit que ya está en `main`; y si todo va bien, publica esa imagen en GHCR, con su SBOM y su *provenance*, y borra las viejas ([detalle](#publicar-la-imagen)) | Lo mismo que `imagen.yml`, y permiso para escribir paquetes. Si publica más de una imagen, la entrada `nombre` |
 | [`puertas.yml`](.github/workflows/puertas.yml) | Que el PR cumple las reglas del repo: título, rama, crédito a una IA, *changelog*, edad de las imágenes nuevas y *checks* obligatorios ([detalle](acciones/puertas/puertas.py)) | `.github/puertas.toml`; opcionales, `CHANGELOG.md` y `.github/rulesets/main.json` |
 
-Los cuatro piden solo permiso de lectura, no reciben ningún secreto y acaban en un *job*
-que se llama siempre `Resultado`.
+Ninguno recibe secretos, y todos acaban en un *job* que se llama siempre `Resultado`. Solo
+piden permiso de lectura, menos `publicar.yml`, que escribe en el registro de imágenes y en
+ningún otro sitio ([decisión 0006](docs/decisiones/0006-publicar-la-imagen.md)).
 
 ## Cómo se usan
 
@@ -49,11 +51,24 @@ jobs:
     name: Seguridad
     uses: crisba-ai/workflows/.github/workflows/seguridad.yml@SHA # vX.Y.Z
 
-  # Solo si el proyecto tiene imagen de contenedor.
+  # Si el proyecto tiene imagen de contenedor: en un PR se comprueba...
   imagen:
     name: Imagen
+    if: ${{ github.event_name != 'push' }}
     uses: crisba-ai/workflows/.github/workflows/imagen.yml@SHA # vX.Y.Z
+
+  # ... y al llegar a main se comprueba y se publica. Es lo unico que escribe algo.
+  publicar:
+    name: Publicar
+    if: ${{ github.event_name == 'push' }}
+    needs: [calidad, seguridad]
+    permissions:
+      contents: read
+      packages: write
+    uses: crisba-ai/workflows/.github/workflows/publicar.yml@SHA # vX.Y.Z
 ```
+
+Quien tenga imagen y no la publique deja solo el *job* `imagen`, sin su `if`.
 
 `.github/workflows/pr.yml`, aparte porque también corre al editar el título o la
 descripción del PR. Sin `concurrency`: una puerta cancelada puede dejar al PR sin el
@@ -78,7 +93,8 @@ jobs:
 Los *checks* que se exigen en `main` son `Calidad / Resultado`, `Seguridad / Resultado`,
 `Puertas / Resultado` y, si hay imagen, `Imagen / Resultado`: el nombre del *job* que
 llama, una barra y `Resultado`. No cambian aunque aquí se añadan comprobaciones
-([decisión 0002](docs/decisiones/0002-cada-workflow-acaba-en-resultado.md)).
+([decisión 0002](docs/decisiones/0002-cada-workflow-acaba-en-resultado.md)). `Publicar` no
+se exige: no corre en los PR, y se quedarían esperándolo.
 
 `.github/puertas.toml`:
 
@@ -120,6 +136,31 @@ no_visibles = []
 - **Qué no ve**: lo que va compilado dentro de un programa, como el OpenSSL que trae el
   Python de uv. Se arregla igual, con una versión más nueva de ese programa.
 
+## Publicar la imagen
+
+Cada commit que llega a `main` deja su imagen en `ghcr.io/DUEÑO/REPO`, para x64 y para
+arm64. Es la misma que se acaba de probar: no se construye otra vez.
+
+- **Se despliega por su *digest***, que es la salida `imagen` y está en el resumen de la
+  carrera. La etiqueta es el commit y no se mueve. No hay `latest`: hoy sería una imagen, y
+  mañana otra.
+- **Lleva su SBOM** (qué paquetes tiene) **y su *provenance*** (de qué commit sale y cómo se
+  hizo). Se leen sin descargarla:
+
+  ```bash
+  IMAGEN=ghcr.io/DUEÑO/REPO@sha256:...
+  docker buildx imagetools inspect "$IMAGEN" --format '{{ json (index .SBOM "linux/arm64").SPDX }}'
+  docker buildx imagetools inspect "$IMAGEN" --format '{{ json (index .Provenance "linux/arm64").SLSA }}'
+  ```
+
+- **Todavía no va firmada.** Lo que dice de sí misma vale tanto como la cuenta que la
+  publica. El porqué, y cuándo cambiará, en la
+  [decisión 0006](docs/decisiones/0006-publicar-la-imagen.md).
+- **Las viejas se borran solas**, después de publicar. Se quedan las de los últimos 30 días,
+  las 10 últimas y cualquiera con otra etiqueta además de la de su commit. Por eso **la que
+  esté desplegada tiene que llevar una etiqueta propia**: su versión, o el nombre del
+  entorno. Lo borrado se puede recuperar en GitHub durante 30 días.
+
 ## Excepciones
 
 Van en el repo que las necesita, y siempre con su motivo: sin él, la CI falla.
@@ -158,6 +199,9 @@ Lo que Semgrep se salta (pruebas, dependencias copiadas…) se cambia con un
   demás.
 - **Cada escáner demuestra que detecta.** La CI le da un problema puesto a propósito,
   y tiene que encontrarlo: uno roto y un repo limpio dicen lo mismo, «nada».
+- **Publicar se prueba publicando.** Un PR hace todo menos subir la imagen. Al llegar a
+  `main`, una imagen mínima se sube al paquete de prueba de este repo, se borran las
+  anteriores y se usa la que queda.
 - **Los escáneres corren encerrados**: el código, de solo lectura; sin permisos de
   sistema; y sin red, salvo dos: zizmor, que pregunta a GitHub por las Actions, y
   osv-scanner, que cuando pregunta no ve ni el código ni la imagen, solo la lista de

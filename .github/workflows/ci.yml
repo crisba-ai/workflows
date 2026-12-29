@@ -49,6 +49,22 @@ jobs:
           persist-credentials: false
           submodules: true # las reglas de Semgrep
 
+      # Lo que hace publicar.yml antes de subir la imagen: el solo corre en main. Va
+      # delante de uv, porque pide la carpeta tal cual es el commit.
+      - name: Una imagen, lista para publicar
+        uses: $/acciones/empaquetar
+        with:
+          carpeta: tests/imagen
+          etapa: buena
+          constructor: ${{ github.workflow_ref }}
+
+      - name: Esa imagen, probada
+        uses: $/acciones/imagen
+        with:
+          carpeta: tests/imagen
+          etapa: buena
+          imagen: imagen:ci
+
       - uses: $/acciones/uv
 
       - name: Dependencias del lock
@@ -58,3 +74,44 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: uv run --frozen pytest -m contenedores
+
+  # Que de verdad llega a GHCR solo se sabe publicando: en main, cuando lo demas ya va
+  # bien, y en un paquete de este repo que no usa nadie.
+  publicar:
+    name: Publicar
+    if: ${{ github.event_name == 'push' }}
+    needs: [calidad, seguridad, imagen, detectan]
+    permissions:
+      contents: read
+      packages: write
+    uses: $/.github/workflows/publicar.yml
+    with:
+      carpeta: tests/imagen
+      etapa: buena
+      nombre: prueba
+
+  # La limpieza, borrando de verdad: lo que queda tiene que seguir entero.
+  publicada:
+    name: La publicada se puede usar
+    needs: [publicar]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write # para borrar del paquete de prueba
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Borrar todas menos la ultima
+        uses: $/acciones/limpiar
+        with:
+          imagen: ghcr.io/${{ github.repository }}/prueba
+          dias: 0.005 # siete minutos: no toca lo que otra carrera este subiendo ahora
+          ultimas: 1
+
+      - name: Usar la que queda
+        env:
+          IMAGEN: ${{ needs.publicar.outputs.imagen }}
+        run: tests/usar-imagen.sh "$IMAGEN" "$GITHUB_SHA"

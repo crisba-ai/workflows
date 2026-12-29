@@ -8,6 +8,9 @@ inputs:
   etapa:
     description: La etapa del Dockerfile que se construye. Vacia, la ultima.
     default: ""
+  imagen:
+    description: El nombre de la imagen, si ya esta construida. Vacio, se construye aqui.
+    default: ""
 
 runs:
   using: composite
@@ -22,7 +25,7 @@ runs:
     # hay que arreglar. Sin imagen, eso si, no hay nada que probar ni que mirar.
     - name: Construirla
       id: construir
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && !inputs.imagen }}
       shell: bash
       working-directory: ${{ inputs.carpeta }}
       env:
@@ -31,20 +34,22 @@ runs:
 
     # Como se usa la imagen lo sabe su proyecto.
     - name: Probarla
-      if: ${{ !cancelled() && steps.construir.outcome == 'success' }}
+      if: ${{ !cancelled() && (inputs.imagen || steps.construir.outcome == 'success') }}
       shell: bash
       working-directory: ${{ inputs.carpeta }}
       env:
+        IMAGEN: ${{ inputs.imagen || 'imagen:ci' }}
         ETAPA: ${{ inputs.etapa }}
-      run: scripts/probar-imagen.sh imagen:ci "$ETAPA"
+      run: scripts/probar-imagen.sh "$IMAGEN" "$ETAPA"
 
     # El Python del runner: solo usa la biblioteca estandar. Con -I, nada de lo
     # que haya en el repo del PR se puede colar como modulo; con -u, el registro
     # sale en orden con lo que dice el escaner.
     - name: Sus vulnerabilidades
-      if: ${{ !cancelled() && steps.construir.outcome == 'success' }}
+      if: ${{ !cancelled() && (inputs.imagen || steps.construir.outcome == 'success') }}
       shell: bash
       working-directory: ${{ inputs.carpeta }}
       env:
+        IMAGEN: ${{ inputs.imagen || 'imagen:ci' }}
         ETAPA: ${{ inputs.etapa }}
-      run: python3 -I -u "$GITHUB_ACTION_PATH/imagen.py" imagen:ci "$ETAPA"
+      run: python3 -I -u "$GITHUB_ACTION_PATH/imagen.py" "$IMAGEN" "$ETAPA"

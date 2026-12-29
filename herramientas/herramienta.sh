@@ -9,14 +9,17 @@
 #   --con-red         puede salir a internet
 #   --con-token       recibe GH_TOKEN
 #   --datos CARPETA   la ve tambien, en /datos, de solo lectura
+#   --cual            solo dice que imagen es: para las que lanza otro, como buildkit
 set -euo pipefail
 AQUI=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 RED=(--network none)
 MAS=()
+CUAL=
 while :; do
   case "${1:-}" in
     --con-red) RED=() ;;
+    --cual) CUAL=si ;;
     --con-token) MAS+=(--env GH_TOKEN) ;; # el valor lo lee docker del entorno: no sale en la orden
     --datos)
       datos=$(cd "$2" && pwd)
@@ -34,6 +37,10 @@ IMAGEN=$(awk -v nombre="$NOMBRE" '$1 == "FROM" && $4 == nombre { print $2 }' "$A
 if [ -z "$IMAGEN" ]; then
   echo "::error::$NOMBRE no esta en herramientas/Dockerfile"
   exit 2
+fi
+if [ -n "$CUAL" ]; then
+  echo "$IMAGEN"
+  exit 0
 fi
 
 echo "== $NOMBRE (${IMAGEN%@*})" >&2 # por stdout, solo lo que diga el escaner

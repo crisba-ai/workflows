@@ -1,0 +1,30 @@
+name: Limpiar
+description: Borra de GHCR las imagenes viejas que ya no usa nadie.
+
+inputs:
+  imagen:
+    description: Su nombre, sin etiqueta ni digest, como ghcr.io/dueno/repo.
+    required: true
+  dias:
+    description: Lo publicado en los ultimos tantos dias se queda.
+    default: "30"
+  ultimas:
+    description: Cuantas imagenes se quedan siempre, tengan la edad que tengan.
+    default: "10"
+  token:
+    description: Necesita packages write.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Borrar las que sobran
+      shell: bash
+      env:
+        IMAGEN: ${{ inputs.imagen }}
+        DIAS: ${{ inputs.dias }}
+        ULTIMAS: ${{ inputs.ultimas }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: >-
+        python3 -I -u "$GITHUB_ACTION_PATH/limpiar.py"
+        --dias "$DIAS" --ultimas "$ULTIMAS" "$IMAGEN"
