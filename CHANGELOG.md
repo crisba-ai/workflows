@@ -9,6 +9,8 @@ borran ni se mueven (ver [`CONTRIBUTING.md`](CONTRIBUTING.md#versiones)).
 
 ## [Sin publicar]
 
+## v0.2.0 (2026-12-29)
+
 ### Added
 
 - `seguridad.yml` mira también las dependencias de cada `uv.lock` (osv-scanner):
