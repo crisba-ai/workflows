@@ -11,6 +11,7 @@ visibles = [
   ".github/workflows/imagen.yml",
   ".github/workflows/publicar.yml",
   ".github/workflows/puertas.yml",
+  ".github/workflows/version.yml",
   "acciones/",
   "herramientas/",
 ]

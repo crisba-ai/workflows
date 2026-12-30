@@ -2,8 +2,8 @@
 # de main. La construye en x64 y en arm64, la prueba, mira sus vulnerabilidades y sube
 # esa misma, con su SBOM y su provenance. Se despliega por digest: la salida "imagen".
 #
-# Es el unico de este repo que pide escribir, y solo en el registro de imagenes. Lo hace
-# un job que no corre nada del proyecto (docs/decisiones/0006).
+# Pide escribir, y solo en el registro de imagenes. Lo hace un job que no corre nada del
+# proyecto (docs/decisiones/0006).
 #
 # Espera del repo que lo llama lo mismo que imagen.yml.
 

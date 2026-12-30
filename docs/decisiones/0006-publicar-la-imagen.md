@@ -1,6 +1,7 @@
 # 0006 — La imagen se publica desde aquí, y es lo único que escribe
 
-- **Estado:** aceptada
+- **Estado:** aceptada. Ya no es lo único que escribe: también la
+  [0007](0007-la-version-la-publica-la-ci.md)
 - **Fecha:** 2026-12-29
 
 ## Contexto y problema

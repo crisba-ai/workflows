@@ -1,0 +1,26 @@
+name: Release
+description: Pone la etiqueta de una version en este commit y publica su release.
+
+inputs:
+  version:
+    description: Como v0.5.0.
+    required: true
+  notas:
+    description: Lo que cambia.
+    required: true
+  token:
+    description: Necesita contents write.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: La etiqueta y la release
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        NOTAS: ${{ inputs.notas }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: >-
+        python3 -I -u "$GITHUB_ACTION_PATH/release.py"
+        --repo "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" "$VERSION"

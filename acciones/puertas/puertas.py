@@ -15,6 +15,10 @@ Puertas:
     changelog   si cambia algo que nota quien usa el proyecto (``visibles`` en
                 ``.github/puertas.toml``), una entrada nueva en
                 ``## [Sin publicar]`` de CHANGELOG.md.
+    version     si publica una version (una seccion ``## vX.Y.Z (AAAA-MM-DD)`` nueva en
+                CHANGELOG.md), que se pueda publicar tal cual, porque despues su
+                etiqueta no se puede corregir. Y que el titulo del PR lo diga:
+                ``chore: version X.Y.Z``.
     edad        cada imagen de contenedor nueva va por digest, tiene build arm64
                 y al menos 7 dias. Se mira la fecha de la imagen, no la de la
                 etiqueta: la espera de Dependabot no sirve con ghcr.io, y las
@@ -46,9 +50,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Self
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "version"))
+
+from version import RE_NUMERO, Version, VersionError, la_de_este_commit
 
 CONFIG = Path(".github/puertas.toml")
 RULESET_MAIN = Path(".github/rulesets/main.json")
@@ -80,6 +89,7 @@ RE_CREDITO_IA = re.compile(
     r"|noreply@anthropic\.com)"
 )
 RE_SALTO = re.compile(r"(?im)^saltar puerta: *([a-z-]+) *- *(\S.*?)\s*$")
+RE_TITULO_VERSION = re.compile(rf"chore: version v?({RE_NUMERO.pattern})")
 RE_SIN_PUBLICAR = re.compile(
     r"^## \[Sin publicar\][^\n]*\n(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL
 )
@@ -302,6 +312,37 @@ def decidir_changelog(visibles: list[str], antes: str, despues: str, saltar: dic
         )
         raise FallaPuertaError(msg)
     return f"hay entrada nueva en [Sin publicar] (cambian {len(visibles)} archivo(s) visibles)"
+
+
+# ---------------------------------------------------------------- version
+
+
+def decidir_version(titulo: str, version: Version | None) -> str:
+    """Decide la puerta version: lo que dice el titulo es lo que va a pasar.
+
+    Args:
+        titulo: el titulo del PR.
+        version: la que publica, si publica alguna.
+
+    Returns:
+        Lo que se decidio.
+
+    Raises:
+        FallaPuertaError: si el titulo anuncia otra cosa.
+    """
+    if version:
+        pide = f"chore: version {str(version)[1:]}"
+        if titulo != pide:
+            msg = f"al fusionarlo se publicaria la {version}: el titulo tiene que ser {pide!r}"
+            raise FallaPuertaError(msg)
+        return f"al fusionarlo se publica la {version}"
+    if m := RE_TITULO_VERSION.fullmatch(titulo):
+        msg = (
+            f"el titulo anuncia una version, y CHANGELOG.md no trae la seccion "
+            f"'## v{m.group(1)} (AAAA-MM-DD)'"
+        )
+        raise FallaPuertaError(msg)
+    return "este PR no publica ninguna version"
 
 
 # ---------------------------------------------------------------- edad de las imagenes
@@ -697,13 +738,30 @@ def puertas_del_pr(pr: dict[str, Any], config: Config) -> dict[str, Callable[[],
     dependabot = pr["user"]["login"] == "dependabot[bot]"
     saltar = saltos(cuerpo)
 
+    def la_que_trae() -> Version | None:
+        # GitHub baja el PR ya fusionado: es el commit que tendria main.
+        return la_de_este_commit() if archivo_en("HEAD", "CHANGELOG.md") else None
+
     def changelog() -> str:
         if dependabot:
             return "PR de Dependabot: su entrada la pone quien publica la version"
+        with suppress(VersionError):  # lo dira la puerta version
+            if la_que_trae():
+                return "lo que cambia va en las notas de la version que publica"
         archivos = git("diff", "--name-only", f"{base}...{cabeza}").splitlines()
         visibles = [a for a in archivos if a and es_visible(a, config)]
         antes, despues = archivo_en(base, "CHANGELOG.md"), archivo_en(cabeza, "CHANGELOG.md")
         return decidir_changelog(visibles, antes, despues, saltar)
+
+    def version() -> str:
+        try:
+            nueva = la_que_trae()
+        except VersionError as error:
+            raise FallaPuertaError(str(error)) from error
+        if nueva and git("tag", "--list", str(nueva)):
+            msg = f"la etiqueta {nueva} ya existe, y no se puede mover: publica la siguiente"
+            raise FallaPuertaError(msg)
+        return decidir_version(str(pr["title"]), nueva)
 
     def credito_ia() -> str:
         registro = git("log", "--format=%B%x00", f"{base}..{cabeza}")
@@ -721,6 +779,7 @@ def puertas_del_pr(pr: dict[str, Any], config: Config) -> dict[str, Callable[[],
         "rama": lambda: comprobar_rama(rama, config),
         "credito-ia": credito_ia,
         "changelog": changelog,
+        "version": version,
         "edad": edad,
         "checks": comprobar_checks,
     }
