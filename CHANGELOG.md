@@ -9,6 +9,8 @@ borran ni se mueven (ver [`CONTRIBUTING.md`](CONTRIBUTING.md#versiones)).
 
 ## [Sin publicar]
 
+## v0.4.0 (2026-12-29)
+
 ### Added
 
 - `publicar.yml`: comprueba la imagen de un commit de `main` y publica en GHCR esa misma, para
