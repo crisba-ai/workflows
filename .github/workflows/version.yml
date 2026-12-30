@@ -1,0 +1,72 @@
+# Reutilizable: publica una version. Cuando a main llega un commit con una seccion nueva
+# "## vX.Y.Z (AAAA-MM-DD)" en CHANGELOG.md, pone la etiqueta en ese commit y hace la
+# release, con esa seccion como notas. Con cualquier otro commit no hace nada.
+#
+# Pide escribir en el repo, y solo en el job que publica: recibe el numero y las notas, y no
+# corre nada del proyecto (docs/decisiones/0007).
+#
+# Quien lo llama lo hace en push a main y detras de los demas jobs: asi no sale una version
+# de un commit con la CI en rojo. Lo que este mal en el CHANGELOG lo para antes la puerta
+# "version", en el PR.
+
+name: Version
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  mirar:
+    name: Que version trae este commit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.mirar.outputs.version }}
+      notas: ${{ steps.mirar.outputs.notas }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # con el commit anterior, para saber que trae este
+          persist-credentials: false
+
+      - name: Lo que dice el CHANGELOG
+        id: mirar
+        uses: $/acciones/version
+
+  publicar:
+    name: Publicar
+    needs: [mirar]
+    if: ${{ needs.mirar.outputs.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # la etiqueta y la release. Aqui no entra nada del proyecto
+    steps:
+      - name: La etiqueta y la release
+        uses: $/acciones/release
+        with:
+          version: ${{ needs.mirar.outputs.version }}
+          notas: ${{ needs.mirar.outputs.notas }}
+
+  # Un solo resultado, como los demas workflows (docs/decisiones/0002). Publicar solo se
+  # puede saltar si no habia nada que publicar.
+  resultado:
+    name: Resultado
+    if: ${{ always() }}
+    needs: [mirar, publicar]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Todo lo anterior en verde
+        env:
+          RESULTADOS: ${{ join(needs.*.result, ' ') }}
+          VERSION: ${{ needs.mirar.outputs.version }}
+        run: |
+          echo "$RESULTADOS${VERSION:+ ($VERSION)}"
+          for r in $RESULTADOS; do
+            [ "$r" = success ] || { [ "$r" = skipped ] && [ -z "$VERSION" ]; } || exit 1
+          done

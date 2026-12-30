@@ -116,3 +116,13 @@ jobs:
         env:
           IMAGEN: ${{ needs.publicar.outputs.imagen }}
         run: tests/usar-imagen.sh "$IMAGEN" "$GITHUB_SHA"
+
+  # Las versiones de este repo salen con el mismo workflow que las de los demas. No hay
+  # otra forma de probarlo: una etiqueta de prueba no se podria borrar.
+  version:
+    name: Version
+    if: ${{ github.event_name == 'push' }}
+    needs: [calidad, seguridad, imagen, detectan, publicada]
+    permissions:
+      contents: write
+    uses: $/.github/workflows/version.yml

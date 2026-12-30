@@ -17,10 +17,12 @@ decidió: no se reabre sin evidencia nueva.
 - **Ningún secreto**, tampoco de mentira: las pruebas fabrican los suyos al vuelo.
 - **El contrato no cambia sin una versión nueva**: los nombres de los *workflows*, sus
   entradas y el *job* `Resultado`. Lo comprueba `tests/test_contrato.py`.
-- **Quien llama no da nada más que lectura**: ni secretos ni permisos de escritura. La única
-  excepción es `publicar.yml`, que escribe en el registro de imágenes
-  ([decisión 0006](docs/decisiones/0006-publicar-la-imagen.md)): lo hace un *job* que no corre
-  nada del proyecto, y ahí no se añade nada que lo haga.
+- **Quien llama no da nada más que lectura**: ni secretos ni permisos de escritura. Las únicas
+  excepciones son `publicar.yml`, que escribe en el registro de imágenes
+  ([decisión 0006](docs/decisiones/0006-publicar-la-imagen.md)), y `version.yml`, que pone la
+  etiqueta y hace la *release*
+  ([decisión 0007](docs/decisiones/0007-la-version-la-publica-la-ci.md)): lo hace un *job* que no
+  corre nada del proyecto, y ahí no se añade nada que lo haga.
 - **Un cero no vale sin su control positivo**: cada escáner tiene una prueba en la que
   encuentra algo.
 - **Ni commit ni push** sin que lo pida una persona; todo entra por PR.

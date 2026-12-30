@@ -37,8 +37,11 @@ REUTILIZABLES = sorted(
 ACCIONES = sorted(ruta.parent.name for ruta in RAIZ.glob("acciones/*/action.yml"))
 RE_SALIDA = re.compile(r"\b(needs|steps)\.([\w-]+)\.outputs\.([\w-]+)")
 RE_HISTORIAL = re.compile(r"fetch-depth: (\d+)")
-# El unico que escribe algo, en que job y donde (docs/decisiones/0006).
-ESCRIBE = {("publicar.yml", "publicar"): {"packages": "write"}}
+# Los que escriben algo, en que job y donde (docs/decisiones/0006 y 0007).
+ESCRIBE = {
+    ("publicar.yml", "publicar"): {"packages": "write"},
+    ("version.yml", "publicar"): {"contents": "write"},
+}
 
 
 def test_los_que_se_ofrecen() -> None:
@@ -49,6 +52,7 @@ def test_los_que_se_ofrecen() -> None:
         "puertas.yml",
         "python.yml",
         "seguridad.yml",
+        "version.yml",
     ]
 
 
@@ -83,14 +87,47 @@ def test_pide_lo_minimo_y_no_se_queda_colgado(nombre: str) -> None:
 
 
 def test_donde_se_puede_escribir_no_corre_nada_del_proyecto() -> None:
-    # Ni una orden suelta ni el codigo del repo: solo bajar lo que hizo otro job y publicarlo.
-    pasos = leer(WORKFLOWS / "publicar.yml")["jobs"]["publicar"]["steps"]
-    assert [paso["uses"].partition("@")[0] for paso in pasos] == [
-        "actions/download-artifact",
-        "actions/download-artifact",
-        "$/acciones/publicar",
-        "$/acciones/limpiar",
-    ]
+    # Ni una orden suelta ni el codigo del repo: solo recibir lo que hizo otro job y publicarlo.
+    usan = {
+        nombre: [
+            paso["uses"].partition("@")[0]
+            for paso in leer(WORKFLOWS / nombre)["jobs"][job]["steps"]
+        ]
+        for nombre, job in ESCRIBE
+    }
+    assert usan == {
+        "publicar.yml": [
+            "actions/download-artifact",
+            "actions/download-artifact",
+            "$/acciones/publicar",
+            "$/acciones/limpiar",
+        ],
+        "version.yml": ["$/acciones/release"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("resultados", "version", "verde"),
+    [
+        ("success skipped", "", True),
+        ("success success", "v0.5.0", True),
+        ("success skipped", "v0.5.0", False),
+        ("success failure", "v0.5.0", False),
+        ("failure skipped", "", False),
+        ("cancelled skipped", "", False),
+    ],
+)
+def test_una_version_que_no_sale_no_pasa_en_silencio(
+    resultados: str, version: str, *, verde: bool
+) -> None:
+    jobs = leer(WORKFLOWS / "version.yml")["jobs"]
+    # Sin version nueva no hay nada que publicar, y es lo unico que lo salta.
+    assert jobs["publicar"]["if"] == "${{ needs.mirar.outputs.version }}"
+    [paso] = jobs["resultado"]["steps"]
+    assert paso["env"]["VERSION"] == jobs["publicar"]["if"]
+    entorno = {"PATH": "/usr/bin:/bin", "RESULTADOS": resultados, "VERSION": version}
+    hecho = subprocess.run(["bash", "-e", "-c", paso["run"]], env=entorno, check=False)
+    assert (hecho.returncode == 0) == verde
 
 
 def test_la_que_se_prueba_es_la_que_se_publica() -> None:
@@ -181,7 +218,7 @@ def test_cada_job_baja_el_historial_que_piden_sus_acciones() -> None:
                 elif que == "$" and (pide := historial_que_pide(accion)) is not None:
                     assert baja == 0 or 0 < pide <= baja, f"{ruta.name}, {clave}: {accion}"
                     miradas.add(accion)
-    assert miradas == {"imagen", "secretos"}
+    assert miradas == {"imagen", "secretos", "version"}
 
 
 @pytest.mark.parametrize("guion", sorted(RAIZ.glob("acciones/*/*.py")), ids=lambda g: g.name)
@@ -227,7 +264,7 @@ def test_el_readme_dice_la_verdad() -> None:
         assert all(f"`{entrada}`" in README for entrada in entradas), nombre
 
 
-def test_el_readme_da_permiso_de_escritura_solo_a_publicar() -> None:
+def test_el_readme_da_permiso_de_escritura_solo_a_los_que_publican() -> None:
     ejemplos = [yaml.safe_load(e) for e in re.findall(r"```yaml\n(.*?)```", README, re.DOTALL)]
     con_permisos = {}
     for ejemplo in ejemplos:
@@ -236,12 +273,26 @@ def test_el_readme_da_permiso_de_escritura_solo_a_publicar() -> None:
             if "permissions" in job:
                 con_permisos[job["name"]] = (job["if"], job["permissions"])
     # Solo en main: el check de un PR no puede escribir nada.
+    en_main = "${{ github.event_name == 'push' }}"
     assert con_permisos == {
-        "Publicar": (
-            "${{ github.event_name == 'push' }}",
-            {"contents": "read", "packages": "write"},
-        )
+        "Publicar": (en_main, {"contents": "read", "packages": "write"}),
+        "Version": (en_main, {"contents": "write"}),
     }
+
+
+def test_la_version_espera_a_todo_lo_demas() -> None:
+    # Si no, saldria de un commit con la CI en rojo, y su etiqueta ya no se puede quitar.
+    ejemplos = [yaml.safe_load(e) for e in re.findall(r"```yaml\n(.*?)```", README, re.DOTALL)]
+    [ejemplo] = [e for e in ejemplos if "version" in e["jobs"]]
+    for ci in (leer(WORKFLOWS / "ci.yml"), ejemplo):
+        # Un job que en main se salta dejaria sin version: ese no se espera.
+        corren = {c for c, job in ci["jobs"].items() if "!= 'push'" not in job.get("if", "")}
+        espera, faltan = set(), {"version"}
+        while faltan:
+            clave = faltan.pop()
+            espera.add(clave)
+            faltan |= set(ci["jobs"][clave].get("needs", [])) - espera
+        assert espera == corren
 
 
 def test_que_carreras_se_cancelan() -> None:

@@ -9,11 +9,25 @@ borran ni se mueven (ver [`CONTRIBUTING.md`](CONTRIBUTING.md#versiones)).
 
 ## [Sin publicar]
 
+### Added
+
+- `version.yml`: publica las versiones. Al fusionar el PR que añade una a `CHANGELOG.md`, pone
+  su etiqueta y hace su *release* con esas notas ([detalle](README.md#publicar-una-versión)).
+- `puertas.yml`: la puerta `version`, que mira en ese PR que la versión se pueda publicar así.
+
 ### Fixed
 
 - `publicar.yml`: al borrar las imágenes viejas ya no da por borrada una que GitHub no le ha
   dejado borrar. Puede contestar 404, como si ya no existiera; ahora se comprueba, y la
   carrera muestra el error ([detalle](README.md#publicar-la-imagen)).
+
+#### Al actualizar
+
+- `version.yml` es opcional, y pide `contents: write`, que se le da solo al *job* que lo llama
+  ([ejemplo](README.md#cómo-se-usan)).
+- La puerta `version` llega a todos, aunque no usen `version.yml`: un título nuevo en
+  `CHANGELOG.md` tiene que ser `## vX.Y.Z (AAAA-MM-DD)`, y el PR que lo trae, llamarse
+  `chore: version X.Y.Z`.
 
 ## v0.4.0 (2026-12-29)
 

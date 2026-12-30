@@ -42,8 +42,8 @@ lanzarla.
 
 ## Versiones
 
-Una versión es una etiqueta `vX.Y.Z`, firmada, sobre un commit de `main`. No se mueve ni
-se borra: los demás repos apuntan a su SHA.
+Una versión es una etiqueta `vX.Y.Z` sobre un commit de `main`. No se mueve ni se borra: los
+demás repos apuntan a su SHA.
 
 | Sube | Cuándo |
 |---|---|
@@ -53,5 +53,6 @@ se borra: los demás repos apuntan a su SHA.
 
 Mientras la versión empiece por `0.`, lo que obliga a cambiar algo sube MINOR.
 
-Para publicar: en un PR, `## [Sin publicar]` pasa a `## vX.Y.Z (AAAA-MM-DD)`; tras
-fusionarlo, la etiqueta firmada va sobre ese commit, y la *release* lleva esas notas.
+Para publicar, un PR titulado `chore: version X.Y.Z` pasa lo de `## [Sin publicar]` a
+`## vX.Y.Z (AAAA-MM-DD)`. Al fusionarlo, la CI pone la etiqueta y hace la *release*
+([detalle](README.md#publicar-una-versión)).

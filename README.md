@@ -12,11 +12,14 @@ copiarse en todos.
 | [`seguridad.yml`](.github/workflows/seguridad.yml) | Secretos en todo el historial de git (gitleaks); vulnerabilidades y licencias de las dependencias de cada `uv.lock` (osv-scanner); fallos de seguridad en el código (Semgrep); y los *workflows*: que estén bien escritos (actionlint) y que sean seguros (zizmor) | Nada. Si tiene *workflows* también en otra carpeta, la entrada `carpetas` |
 | [`imagen.yml`](.github/workflows/imagen.yml) | Que la imagen de contenedor se construye, con las comprobaciones de Docker; que hace lo que debe; y que el PR no le trae una vulnerabilidad que ya tiene arreglo (osv-scanner). En x64 y en arm64. No la publica | Un `Dockerfile` y, a su lado, `scripts/probar-imagen.sh`: recibe el nombre de la imagen y la etapa, y falla si algo no va. Si no están en la raíz, la entrada `carpeta`; si no se quiere la última etapa, `etapa` |
 | [`publicar.yml`](.github/workflows/publicar.yml) | Lo mismo que `imagen.yml`, en un commit que ya está en `main`; y si todo va bien, publica esa imagen en GHCR, con su SBOM y su *provenance*, y borra las viejas ([detalle](#publicar-la-imagen)) | Lo mismo que `imagen.yml`, y permiso para escribir paquetes. Si publica más de una imagen, la entrada `nombre` |
-| [`puertas.yml`](.github/workflows/puertas.yml) | Que el PR cumple las reglas del repo: título, rama, crédito a una IA, *changelog*, edad de las imágenes nuevas y *checks* obligatorios ([detalle](acciones/puertas/puertas.py)) | `.github/puertas.toml`; opcionales, `CHANGELOG.md` y `.github/rulesets/main.json` |
+| [`puertas.yml`](.github/workflows/puertas.yml) | Que el PR cumple las reglas del repo: título, rama, crédito a una IA, *changelog*, versión que publica, edad de las imágenes nuevas y *checks* obligatorios ([detalle](acciones/puertas/puertas.py)) | `.github/puertas.toml`; opcionales, `CHANGELOG.md` y `.github/rulesets/main.json` |
+| [`version.yml`](.github/workflows/version.yml) | Si un commit de `main` trae una versión nueva en su `CHANGELOG.md`; y la publica, con su etiqueta y su *release* ([detalle](#publicar-una-versión)) | `CHANGELOG.md`, y permiso para escribir en el repo |
 
 Ninguno recibe secretos, y todos acaban en un *job* que se llama siempre `Resultado`. Solo
-piden permiso de lectura, menos `publicar.yml`, que escribe en el registro de imágenes y en
-ningún otro sitio ([decisión 0006](docs/decisiones/0006-publicar-la-imagen.md)).
+piden permiso de lectura, menos los dos que publican, y cada uno solo donde publica:
+`publicar.yml`, en el registro de imágenes
+([decisión 0006](docs/decisiones/0006-publicar-la-imagen.md)); y `version.yml`, en el repo
+([decisión 0007](docs/decisiones/0007-la-version-la-publica-la-ci.md)).
 
 ## Cómo se usan
 
@@ -57,7 +60,7 @@ jobs:
     if: ${{ github.event_name != 'push' }}
     uses: crisba-ai/workflows/.github/workflows/imagen.yml@SHA # vX.Y.Z
 
-  # ... y al llegar a main se comprueba y se publica. Es lo unico que escribe algo.
+  # ... y al llegar a main se comprueba y se publica.
   publicar:
     name: Publicar
     if: ${{ github.event_name == 'push' }}
@@ -66,9 +69,20 @@ jobs:
       contents: read
       packages: write
     uses: crisba-ai/workflows/.github/workflows/publicar.yml@SHA # vX.Y.Z
+
+  # Si este commit trae una version nueva, su etiqueta y su release.
+  version:
+    name: Version
+    if: ${{ github.event_name == 'push' }}
+    needs: [calidad, seguridad, publicar]
+    permissions:
+      contents: write
+    uses: crisba-ai/workflows/.github/workflows/version.yml@SHA # vX.Y.Z
 ```
 
-Quien tenga imagen y no la publique deja solo el *job* `imagen`, sin su `if`.
+Quien tenga imagen y no la publique deja solo el *job* `imagen`, sin su `if`. Y `version`
+espera a todos los *jobs* que corren en `main`, y solo a esos: si esperara a uno que allí se
+salta, se saltaría con él y no saldría ninguna versión.
 
 `.github/workflows/pr.yml`, aparte porque también corre al editar el título o la
 descripción del PR. Sin `concurrency`: una puerta cancelada puede dejar al PR sin el
@@ -93,8 +107,8 @@ jobs:
 Los *checks* que se exigen en `main` son `Calidad / Resultado`, `Seguridad / Resultado`,
 `Puertas / Resultado` y, si hay imagen, `Imagen / Resultado`: el nombre del *job* que
 llama, una barra y `Resultado`. No cambian aunque aquí se añadan comprobaciones
-([decisión 0002](docs/decisiones/0002-cada-workflow-acaba-en-resultado.md)). `Publicar` no
-se exige: no corre en los PR, y se quedarían esperándolo.
+([decisión 0002](docs/decisiones/0002-cada-workflow-acaba-en-resultado.md)). `Publicar` y
+`Version` no se exigen: no corren en los PR, y se quedarían esperándolos.
 
 `.github/puertas.toml`:
 
@@ -164,6 +178,42 @@ arm64. Es la misma que se acaba de probar: no se construye otra vez.
   que mirar es si el repo tiene el rol *Admin* en el paquete: está en la configuración del
   paquete, en *Manage Actions access*.
 
+## Publicar una versión
+
+1. **Un PR que solo hace eso**, con el título `chore: version X.Y.Z`. En `CHANGELOG.md`, debajo
+   de `## [Sin publicar]`, se escribe el de la versión, y lo que había queda en ella:
+
+   ```markdown
+   ## [Sin publicar]
+
+   ## vX.Y.Z (AAAA-MM-DD)
+
+   ### Added
+
+   - Lo que ya estaba escrito.
+   ```
+
+   Si el proyecto tiene su versión en `pyproject.toml`, también `uv version X.Y.Z`.
+2. **Al fusionarlo**, la CI de `main` pone la etiqueta en ese commit y hace la *release*, con esas
+   notas. Lo hace al final, si todo lo demás está en verde. Los demás commits no publican nada.
+
+- **La puerta `version` mira en el PR que se pueda publicar así**: que el número sea uno de los
+  tres que siguen al último y no tenga ya su etiqueta, que haya fecha y notas, y que el título del
+  PR lo diga. Una etiqueta de versión no se debe mover ni borrar, así que después ya no hay
+  arreglo.
+- **Cómo se comprueba una versión.** GitHub firma cuáles son la etiqueta y el commit de cada
+  *release* que no se puede cambiar (en *Settings*, *Release immutability*). Si no está encendido,
+  la carrera avisa:
+
+  ```bash
+  gh release verify vX.Y.Z --repo DUEÑO/REPO
+  ```
+
+- **Si falla a medias**, se vuelve a lanzar ese *job*: lo que ya esté hecho no se repite. Hay un
+  caso que no se arregla así: el token de la CI no puede etiquetar un commit si `main` ya tiene
+  otro que cambia los *workflows*. Esa versión se queda sin salir. En otro PR, su sección pasa a
+  llamarse como la siguiente.
+
 ## Excepciones
 
 Van en el repo que las necesita, y siempre con su motivo: sin él, la CI falla.
@@ -204,7 +254,8 @@ Lo que Semgrep se salta (pruebas, dependencias copiadas…) se cambia con un
   y tiene que encontrarlo: uno roto y un repo limpio dicen lo mismo, «nada».
 - **Publicar se prueba publicando.** Un PR hace todo menos subir la imagen. Al llegar a
   `main`, una imagen mínima se sube al paquete de prueba de este repo, se borran las de
-  hace más de siete minutos y se usa la que queda.
+  hace más de siete minutos y se usa la que queda. Las versiones no tienen dónde ensayarse,
+  porque su etiqueta no se podría borrar: las de este repo salen con su propio `version.yml`.
 - **Los escáneres corren encerrados**: el código, de solo lectura; sin permisos de
   sistema; y sin red, salvo dos: zizmor, que pregunta a GitHub por las Actions, y
   osv-scanner, que cuando pregunta no ve ni el código ni la imagen, solo la lista de

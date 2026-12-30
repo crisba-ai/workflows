@@ -10,6 +10,7 @@ AJUSTES = (
     "user.name=Prueba",
     "user.email=prueba@example.invalid",
     "commit.gpgsign=false",
+    "tag.gpgsign=false",
     "core.hooksPath=/dev/null",
 )
 # Apunta lo que le piden y copia lo que veria el contenedor en /repo; contesta con el

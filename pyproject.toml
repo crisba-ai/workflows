@@ -90,6 +90,8 @@ mypy_path = [
   "acciones/limpiar",
   "acciones/publicar",
   "acciones/puertas",
+  "acciones/release",
+  "acciones/version",
   "tests",
 ]
 warn_unreachable = true
@@ -114,6 +116,8 @@ pythonpath = [
   "acciones/limpiar",
   "acciones/publicar",
   "acciones/puertas",
+  "acciones/release",
+  "acciones/version",
   "tests",
 ]
 markers = [
