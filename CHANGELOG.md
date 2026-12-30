@@ -9,6 +9,12 @@ borran ni se mueven (ver [`CONTRIBUTING.md`](CONTRIBUTING.md#versiones)).
 
 ## [Sin publicar]
 
+### Fixed
+
+- `publicar.yml`: al borrar las imágenes viejas ya no da por borrada una que GitHub no le ha
+  dejado borrar. Puede contestar 404, como si ya no existiera; ahora se comprueba, y la
+  carrera muestra el error ([detalle](README.md#publicar-la-imagen)).
+
 ## v0.4.0 (2026-12-29)
 
 ### Added

@@ -159,7 +159,10 @@ arm64. Es la misma que se acaba de probar: no se construye otra vez.
 - **Las viejas se borran solas**, después de publicar. Se quedan las de los últimos 30 días,
   las 10 últimas y cualquiera con otra etiqueta además de la de su commit. Por eso **la que
   esté desplegada tiene que llevar una etiqueta propia**: su versión, o el nombre del
-  entorno. Lo borrado se puede recuperar en GitHub durante 30 días.
+  entorno. Lo borrado se puede recuperar en GitHub durante 30 días. Si GitHub no deja
+  borrarlas, la nueva queda publicada igual y la carrera muestra el error. Lo primero que hay
+  que mirar es si el repo tiene el rol *Admin* en el paquete: está en la configuración del
+  paquete, en *Manage Actions access*.
 
 ## Excepciones
 
@@ -200,8 +203,8 @@ Lo que Semgrep se salta (pruebas, dependencias copiadas…) se cambia con un
 - **Cada escáner demuestra que detecta.** La CI le da un problema puesto a propósito,
   y tiene que encontrarlo: uno roto y un repo limpio dicen lo mismo, «nada».
 - **Publicar se prueba publicando.** Un PR hace todo menos subir la imagen. Al llegar a
-  `main`, una imagen mínima se sube al paquete de prueba de este repo, se borran las
-  anteriores y se usa la que queda.
+  `main`, una imagen mínima se sube al paquete de prueba de este repo, se borran las de
+  hace más de siete minutos y se usa la que queda.
 - **Los escáneres corren encerrados**: el código, de solo lectura; sin permisos de
   sistema; y sin red, salvo dos: zizmor, que pregunta a GitHub por las Actions, y
   osv-scanner, que cuando pregunta no ve ni el código ni la imagen, solo la lista de

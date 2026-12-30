@@ -42,6 +42,10 @@ PLATAFORMAS = ["linux/amd64", "linux/arm64"]
 POR_PAGINA = 100
 
 
+class NoExisteError(ImagenError):
+    """GitHub contesta que eso no existe. Tambien lo dice de lo que no deja ver o tocar."""
+
+
 @dataclass(frozen=True)
 class Version:
     """Lo que GHCR llama una version: una imagen, o una pieza de una imagen."""
@@ -77,18 +81,19 @@ def api(ruta: str, *mas: str) -> Any:  # noqa: ANN401 -- lo que conteste GitHub
         *mas: otros argumentos de ``gh api``.
 
     Returns:
-        Lo que contesta. Nada, si no existe.
+        Lo que contesta. Al borrar, nada.
 
     Raises:
-        ImagenError: si contesta otra cosa.
+        NoExisteError: si contesta que no existe. Lo que eso signifique lo decide quien pregunta.
+        ImagenError: si falla por otra cosa.
     """
     linea = ["gh", "api", ruta, *mas]
     hecho = subprocess.run(linea, capture_output=True, text=True, check=False)
     if hecho.returncode == 0:
         return json.loads(hecho.stdout or "null")
-    if "(HTTP 404)" in hecho.stderr:
-        return None
     msg = f"GitHub no contesta a {ruta}: {hecho.stderr.strip()}"
+    if "(HTTP 404)" in hecho.stderr:
+        raise NoExisteError(msg)
     raise ImagenError(msg)
 
 
@@ -116,7 +121,10 @@ def versiones(imagen: str) -> list[Version]:
     """
     todas: list[Version] = []
     for pagina in itertools.count(1):
-        lote = api(f"{ruta_de(imagen)}?per_page={POR_PAGINA}&page={pagina}") or []
+        try:
+            lote = api(f"{ruta_de(imagen)}?per_page={POR_PAGINA}&page={pagina}")
+        except NoExisteError:
+            break
         todas += [
             Version(
                 id=v["id"],
