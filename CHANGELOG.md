@@ -9,6 +9,8 @@ borran ni se mueven (ver [`CONTRIBUTING.md`](CONTRIBUTING.md#versiones)).
 
 ## [Sin publicar]
 
+## v0.6.0 (2026-12-30)
+
 ### Added
 
 - `seguridad.yml`: si el repo tiene el lock de las Actions (`.github/workflows/actions.lock`),
