@@ -158,13 +158,55 @@ def test_no_ver_nada_no_es_que_no_sobre_nada(
     assert "::error title=Limpiar::GitHub no ensena nada publicado" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize(
+    "caso",
+    [
+        ("403", "GitHub no contesta a users/duena"),
+        # A quien no deja borrar, GitHub tambien le puede decir que no existe.
+        ("404", "GitHub no deja borrar sha256:"),
+    ],
+)
 def test_si_no_deja_borrar_se_dice(
     registro: Registro,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    caso: tuple[str, str],
 ) -> None:
+    codigo, aviso = caso
     publicar_tres(registro, tmp_path)
     monkeypatch.setenv("FALLA", "--method DELETE")
+    monkeypatch.setenv("CODIGO", codigo)
     assert limpiar.main(["--ultimas", "1", DESTINO]) == 1
-    assert "::error title=Limpiar::GitHub no contesta a users/duena" in capsys.readouterr().out
+    dicho = capsys.readouterr().out
+    assert f"::error title=Limpiar::{aviso}" in dicho
+    assert "borrada" not in dicho
+    assert len(registro.versiones(DESTINO)) == 11
+
+
+@pytest.mark.parametrize("como_queda", [[], [{"deleted_at": "2026-12-29T19:12:00Z"}]])
+def test_la_que_acaba_de_borrar_otra_carrera_no_cuenta_ni_es_un_error(
+    registro: Registro,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    como_queda: list[dict[str, str]],
+) -> None:
+    publicar_tres(registro, tmp_path)
+    sobran = limpiar.sobran
+
+    def sobran_y_otra_borra_la_primera(*args: Any) -> list[Version]:  # noqa: ANN401 -- las suyas
+        viejas = sobran(*args)
+        quedan: list[dict[str, Any]] = []
+        for version in registro.versiones(DESTINO):
+            suya = version["id"] == viejas[0].id
+            quedan += [version | mas for mas in como_queda] if suya else [version]
+        registro.poner(DESTINO, quedan)
+        return viejas
+
+    monkeypatch.setattr(limpiar, "sobran", sobran_y_otra_borra_la_primera)
+    assert limpiar.main(["--ultimas", "1", DESTINO]) == 0
+    dicho = capsys.readouterr().out
+    assert dicho.count("ya no estaba, del ") == 1
+    assert dicho.count("borrada, del ") == 2
+    assert "2 de 11 versiones borradas" in dicho

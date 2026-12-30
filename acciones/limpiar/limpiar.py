@@ -13,6 +13,10 @@ Por que no se borra sin mas lo que no tiene etiqueta
 Si algo falla antes de saber que se queda, no se borra nada. Y lo borrado se puede recuperar
 desde la web de GitHub durante 30 dias.
 
+Por que se mira si se ha borrado
+    A quien no deja borrar, GitHub puede contestarle 404, "no existe": lo mismo que si ya no
+    estuviera. Entonces se pregunta por ella, y si sigue ahi es un error.
+
 Uso, con ``GH_TOKEN``::
 
     limpiar.py [--dias 30] [--ultimas 10] ghcr.io/DUENO/REPO
@@ -33,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "publicar"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "empaquetar"))
 
 from empaquetar import ImagenError
-from publicar import Version, api, entrar, piezas, ruta_de, versiones
+from publicar import NoExisteError, Version, api, entrar, piezas, ruta_de, versiones
 
 RE_COMMIT = re.compile(r"[0-9a-f]{40}")
 
@@ -67,6 +71,49 @@ def sobran(
     return sorted(viejas, key=lambda v: not v.etiquetas)
 
 
+def sigue(ruta: str) -> bool:
+    """Si una version sigue publicada.
+
+    Args:
+        ruta: la suya en la API.
+
+    Returns:
+        False si ya no esta, o si GitHub la ensena con la fecha en que se borro.
+    """
+    try:
+        return not api(ruta).get("deleted_at")
+    except NoExisteError:
+        return False
+
+
+def borrar(imagen: str, version: Version) -> bool:
+    """Borra una version, y no da por hecho que se ha borrado.
+
+    Args:
+        imagen: como ``ghcr.io/dueno/repo``.
+        version: la que sobra.
+
+    Returns:
+        True si la ha borrado. False si ya no estaba: otra carrera se ha adelantado.
+
+    Raises:
+        ImagenError: si GitHub no deja.
+    """
+    ruta = f"{ruta_de(imagen)}/{version.id}"
+    try:
+        api(ruta, "--method", "DELETE")
+    except NoExisteError as error:
+        if sigue(ruta):
+            msg = (
+                f"GitHub no deja borrar {version.digest}: contesta que no existe, y sigue ahi. "
+                "El token necesita packages: write, y el repo, el rol Admin en el paquete "
+                "(en su configuracion, Manage Actions access)."
+            )
+            raise ImagenError(msg) from error
+        return False
+    return True
+
+
 def limpiar(imagen: str, limite: dt.datetime, ultimas: int) -> None:
     """Borra lo que sobra de una imagen.
 
@@ -84,11 +131,13 @@ def limpiar(imagen: str, limite: dt.datetime, ultimas: int) -> None:
         # Se limpia despues de publicar: algo hay. Callarlo pareceria "no sobra nada".
         msg = f"GitHub no ensena nada publicado en {imagen}"
         raise ImagenError(msg)
-    viejas = sobran(todas, partial(piezas, imagen), limite, ultimas)
-    for version in viejas:
-        api(f"{ruta_de(imagen)}/{version.id}", "--method", "DELETE")
-        print(f"borrada, del {version.fecha:%Y-%m-%d}: {version.digest}")
-    print(f"{imagen}: {len(viejas)} de {len(todas)} versiones borradas.")
+    borradas = 0
+    for version in sobran(todas, partial(piezas, imagen), limite, ultimas):
+        borrada = borrar(imagen, version)
+        borradas += borrada
+        como = "borrada" if borrada else "ya no estaba"
+        print(f"{como}, del {version.fecha:%Y-%m-%d}: {version.digest}")
+    print(f"{imagen}: {borradas} de {len(todas)} versiones borradas.")
 
 
 def main(argv: list[str]) -> int:

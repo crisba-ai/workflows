@@ -3,7 +3,7 @@
 Para las pruebas de empaquetar.py, publicar.py y limpiar.py. Se llama ``registro_de_mentira.py
 docker ...`` o ``... gh ...``. El registro guarda cada manifiesto por su digest, como uno de
 verdad, y cada uno es una version para GitHub. Lo que se le pide queda en ``ordenes.jsonl``;
-con FALLA, falla la orden que lleve ese texto.
+con FALLA, falla la orden que lleve ese texto, con el error CODIGO.
 """
 
 import datetime as dt
@@ -137,13 +137,21 @@ def gh(argv: list[str]) -> int:
     if imagen not in todas:
         print("gh: Package not found. (HTTP 404)", file=sys.stderr)
         return 1
-    if cual:
-        assert argv[2:] == ["--method", "DELETE"], argv
-        todas[imagen] = [version for version in todas[imagen] if version["id"] != int(cual)]
-        (CASA / "versiones.json").write_text(json.dumps(todas), "utf-8")
+    if not cual:
+        desde = int(por_pagina) * (int(pagina) - 1)
+        print(json.dumps(todas[imagen][desde : desde + int(por_pagina)]))
         return 0
-    desde = int(por_pagina) * (int(pagina) - 1)
-    print(json.dumps(todas[imagen][desde : desde + int(por_pagina)]))
+    borra = argv[2:] == ["--method", "DELETE"]
+    assert borra or not argv[2:], argv
+    una = next((version for version in todas[imagen] if version["id"] == int(cual)), None)
+    if una is None or (borra and "deleted_at" in una):
+        print("gh: Not Found (HTTP 404)", file=sys.stderr)
+        return 1
+    if borra:
+        todas[imagen].remove(una)
+        (CASA / "versiones.json").write_text(json.dumps(todas), "utf-8")
+    else:
+        print(json.dumps(una))
     return 0
 
 
@@ -153,7 +161,8 @@ def main(programa: str, argv: list[str]) -> int:
     with (CASA / "ordenes.jsonl").open("a", encoding="utf-8") as apuntes:
         apuntes.write(json.dumps([programa, *argv, *limpia]) + "\n")
     if (falla := os.environ.get("FALLA")) and falla in " ".join([programa, *argv]):
-        print(f"{programa}: algo ha ido mal (HTTP 500)", file=sys.stderr)
+        codigo = os.environ.get("CODIGO", "500")
+        print(f"{programa}: algo ha ido mal (HTTP {codigo})", file=sys.stderr)
         return 1
     return {"docker": docker, "gh": gh}[programa](argv)
 
