@@ -46,3 +46,10 @@ jobs:
         uses: $/acciones/validar-workflows
         with:
           carpetas: ${{ inputs.carpetas }}
+
+      # Si el lock esta mal, GitHub corre los workflows sin el y no avisa. Aqui se mira
+      # que este al dia, y se le pregunta a GitHub si el commit de cada Action es de su
+      # repo y de la version que dice (docs/decisiones/0008-el-lock-de-las-actions.md).
+      - name: El lock de las Actions, si lo hay
+        if: ${{ !cancelled() && hashFiles('.github/workflows/actions.lock') != '' }}
+        uses: github/gh-actions-lock@5fa07d19c267d19e29f4341f10fdf7f516375038 # verify/v0.5.1

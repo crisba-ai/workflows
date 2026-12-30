@@ -9,6 +9,18 @@ borran ni se mueven (ver [`CONTRIBUTING.md`](CONTRIBUTING.md#versiones)).
 
 ## [Sin publicar]
 
+### Added
+
+- `seguridad.yml`: si el repo tiene el lock de las Actions (`.github/workflows/actions.lock`),
+  comprueba que esté al día y que diga la verdad ([detalle](README.md#el-lock-de-las-actions)).
+- Los *workflows* de este repo llevan el suyo: GitHub comprueba cada Action también al correr.
+
+#### Al actualizar
+
+- El lock es opcional: a quien no lo tenga no le cambia nada.
+- Las Actions siguen yendo por su SHA, con lock o sin él. Con el lock, GitHub dejaría usar una
+  etiqueta; esta CI, no.
+
 ## v0.5.0 (2026-12-30)
 
 ### Added

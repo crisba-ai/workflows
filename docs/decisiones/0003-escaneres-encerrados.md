@@ -28,6 +28,9 @@ Dependabot la entiende y sube versión y *digest* en un PR.
 zizmor es la excepción: con red y con el token de solo lectura del *job*, porque pregunta
 a GitHub si cada SHA es de verdad de su repo y si alguna Action tiene avisos.
 
+Desde la [0008](0008-el-lock-de-las-actions.md) hay otra: el lock de las Actions lo mira la Action de
+GitHub, sin contenedor.
+
 ## Consecuencias
 
 - Un escáner manipulado no puede cambiar el repo ni sacar el código. zizmor sí podría
@@ -37,5 +40,5 @@ a GitHub si cada SHA es de verdad de su repo y si alguna Action tiene avisos.
 
 ## Cuándo revisarla
 
-Cuando la CI use Actions que traigan otras dentro: el archivo de bloqueo de Actions de
-GitHub (`actions.lock`) las fija todas, y hoy no hay ninguna.
+Se revisó al llegar el lock de las Actions ([0008](0008-el-lock-de-las-actions.md)), y sigue igual:
+el lock fija qué código corre, pero no limita qué puede hacer.

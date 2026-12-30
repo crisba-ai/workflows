@@ -19,8 +19,8 @@ del [`CHANGELOG.md`](CHANGELOG.md).
 - **Permisos**: los *workflows* piden solo lectura, y no reciben secretos. Los únicos que
   escriben son `publicar.yml`, en el registro de imágenes, y `version.yml`, que pone la etiqueta
   de cada versión. Lo hacen desde un *job* que no corre nada del proyecto.
-- **Cadena de suministro**: Actions por SHA, imágenes por *digest*, dependencias en
-  `uv.lock`, y siete días de espera antes de usar una versión nueva.
+- **Cadena de suministro**: Actions por SHA y en su lock, imágenes por *digest*, dependencias
+  en `uv.lock`, y siete días de espera antes de usar una versión nueva.
 - **Las imágenes que publica**: la que se sube es la que pasó las pruebas, con la lista de lo
   que lleva y el commit del que sale. Todavía no van firmadas.
 - **Escáneres encerrados**: en su contenedor, sin permisos de sistema, con el código de

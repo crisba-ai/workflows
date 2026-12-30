@@ -40,6 +40,21 @@ jobs:
 """
 
 
+# Una Action por etiqueta, y el actions.lock que dice a que commit corresponde.
+POR_ETIQUETA = "- uses: actions/checkout@v7\n      - name: Saludar"
+LOCK_DE_ACTIONS = """version: 'v0.0.3'
+workflows:
+    '.github/workflows/malo.yml':
+        - 'actions/checkout@v7'
+dependencies:
+    'actions/checkout@v7':
+        ref: 'v7'
+        commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
+        owner_id: 44036562
+        repo_id: 197814629
+"""
+
+
 LOCK = """version = 1
 revision = 3
 requires-python = ">=3.12"
@@ -179,7 +194,7 @@ def test_las_excepciones_del_repo_se_respetan(tmp_path: Path) -> None:
         ("    timeout-minutes: 5", "    timeout-minuts: 5", "timeout-minuts"),
         ("run: echo hola", "run: cd /tmp && rm $1", "SC2086"),
         # ... y lo que caza zizmor.
-        ("- name: Saludar", "- uses: actions/checkout@v7\n      - name: Saludar", "unpinned-uses"),
+        ("- name: Saludar", POR_ETIQUETA, "unpinned-uses"),
     ],
 )
 def test_un_workflow_con_un_problema(tmp_path: Path, bien: str, mal: str, aviso: str) -> None:
@@ -189,6 +204,17 @@ def test_un_workflow_con_un_problema(tmp_path: Path, bien: str, mal: str, aviso:
     codigo, dicho = correr(repo, "acciones/validar-workflows/validar.sh")
     assert codigo != 0, dicho
     assert aviso in dicho
+
+
+def test_el_lock_de_las_actions_no_quita_que_vayan_por_sha(tmp_path: Path) -> None:
+    archivos = {
+        ".github/workflows/malo.yml": BUENO.replace("- name: Saludar", POR_ETIQUETA),
+        ".github/workflows/actions.lock": LOCK_DE_ACTIONS,
+    }
+    repo = repo_con(tmp_path / "repo", archivos)
+    codigo, dicho = correr(repo, "acciones/validar-workflows/validar.sh")
+    assert codigo != 0, dicho
+    assert "unpinned-uses" in dicho
 
 
 def test_una_dependencia_vulnerable_y_una_licencia_que_no_se_permite(tmp_path: Path) -> None:
