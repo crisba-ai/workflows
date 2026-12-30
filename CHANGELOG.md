@@ -9,6 +9,8 @@ borran ni se mueven (ver [`CONTRIBUTING.md`](CONTRIBUTING.md#versiones)).
 
 ## [Sin publicar]
 
+## v0.5.0 (2026-12-30)
+
 ### Added
 
 - `version.yml`: publica las versiones. Al fusionar el PR que añade una a `CHANGELOG.md`, pone
