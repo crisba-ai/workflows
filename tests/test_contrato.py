@@ -37,6 +37,7 @@ REUTILIZABLES = sorted(
 ACCIONES = sorted(ruta.parent.name for ruta in RAIZ.glob("acciones/*/action.yml"))
 RE_SALIDA = re.compile(r"\b(needs|steps)\.([\w-]+)\.outputs\.([\w-]+)")
 RE_HISTORIAL = re.compile(r"fetch-depth: (\d+)")
+RE_FIJADA = re.compile(r"uses: ([\w-]+/[\w.-]+@[0-9a-f]{40}) # (\S+)")
 # Los que escriben algo, en que job y donde (docs/decisiones/0006 y 0007).
 ESCRIBE = {
     ("publicar.yml", "publicar"): {"packages": "write"},
@@ -169,6 +170,29 @@ def test_lo_propio_existe_y_recibe_sus_entradas() -> None:
                 usadas.add(destino.name)
             assert set(entradas) <= set(admite), f"{ruta.name}: {referencia}"
     assert usadas == set(ACCIONES), "hay acciones que nadie usa"
+
+
+def fijadas(ruta: Path) -> dict[str, str]:
+    """Las Actions de fuera que usa un workflow, con su version; tambien las de sus acciones."""
+    usa = dict(RE_FIJADA.findall(ruta.read_text(encoding="utf-8")))
+    for referencia, _ in referencias(ruta):
+        if (accion := RAIZ / referencia[2:] / "action.yml").is_file():
+            usa |= fijadas(accion)
+    return usa
+
+
+def test_el_lock_es_el_de_estos_workflows() -> None:
+    # Que falte algo se ve ya aqui; si es verdad lo que dice, solo la CI, que pregunta a GitHub.
+    rehacer = "se rehace con: gh actions-lock --no-narrow"
+    lock = leer(WORKFLOWS / "actions.lock")
+    usan = {f".github/workflows/{ruta.name}": fijadas(ruta) for ruta in WORKFLOWS.glob("*.yml")}
+    assert lock["workflows"] == {nombre: sorted(usa) for nombre, usa in usan.items()}, rehacer
+    fija = {clave: (datos["ref"], datos["commit"]) for clave, datos in lock["dependencies"].items()}
+    assert fija == {
+        clave: (version, f"sha1-{clave.partition('@')[2]}")
+        for usa in usan.values()
+        for clave, version in usa.items()
+    }, rehacer
 
 
 def salidas(referencia: str) -> set[str] | None:

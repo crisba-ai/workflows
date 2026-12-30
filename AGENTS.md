@@ -37,6 +37,7 @@ decidió: no se reabre sin evidencia nueva.
 | La puerta local | `uv run scripts/check.py` |
 | Los escáneres de verdad (con Docker) | `uv run pytest -m contenedores` |
 | La fecha de una imagen | `acciones/puertas/puertas.py --edad-de IMAGEN@sha256:...` |
+| Rehacer el lock de las Actions (con `gh`) | `gh actions-lock --no-narrow` |
 
 ## Estilo
 

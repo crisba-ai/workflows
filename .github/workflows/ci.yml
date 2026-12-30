@@ -76,6 +76,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: uv run --frozen pytest -m contenedores
 
+      # Lo ultimo, porque cambia la copia del repo: el lock dice de una Action una version
+      # que no es la suya. Sin preguntar a GitHub no se nota.
+      - name: Un lock que miente
+        run: |
+          sed -i "/^    'actions\/checkout@/{n;s/ref:.*/ref: 'v1.0.0'/}" .github/workflows/actions.lock
+
+      - name: La comprobacion de seguridad.yml, con ese lock
+        id: lock
+        continue-on-error: true
+        uses: github/gh-actions-lock@5fa07d19c267d19e29f4341f10fdf7f516375038 # verify/v0.5.1
+
+      - name: Lo tiene que haber visto
+        env:
+          RESULTADO: ${{ steps.lock.outcome }}
+        run: test "$RESULTADO" = failure
+
   # Que de verdad llega a GHCR solo se sabe publicando: en main, cuando lo demas ya va
   # bien, y en un paquete de este repo que no usa nadie.
   publicar:

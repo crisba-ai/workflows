@@ -13,3 +13,4 @@ cambia, se escribe otra que la sustituye y la vieja pasa a «Sustituida por NNNN
 | [0005](0005-la-imagen-con-osv-scanner.md) | La imagen, con osv-scanner, y solo para lo nuevo que tiene arreglo | 2026-12-29 |
 | [0006](0006-publicar-la-imagen.md) | La imagen se publica desde aquí, y es lo único que escribe | 2026-12-29 |
 | [0007](0007-la-version-la-publica-la-ci.md) | La versión la publica la CI, desde el CHANGELOG | 2026-12-29 |
+| [0008](0008-el-lock-de-las-actions.md) | Las Actions, por SHA y además en su lock | 2026-12-30 |

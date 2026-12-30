@@ -81,6 +81,7 @@ def test_los_workflows_de_todas_las_carpetas(lanzar: Lanzador, tmp_path: Path) -
     assert "--network" in actionlint
     assert "--network" not in zizmor, "zizmor pregunta a GitHub: sin red no miraria las Actions"
     assert "GH_TOKEN" in zizmor
+    assert "--ignore-lockfile" in zizmor, "con un actions.lock daria por buena una etiqueta"
 
 
 def test_una_carpeta_sin_workflows_no_pasa_por_buena(lanzar: Lanzador, tmp_path: Path) -> None:

@@ -9,7 +9,7 @@ copiarse en todos.
 | *Workflow* | Qué comprueba | Qué espera del repo que lo llama |
 |---|---|---|
 | [`python.yml`](.github/workflows/python.yml) | La puerta local del proyecto (formato, tipos, pruebas…), en x64 y en arm64 | `uv.lock` y `scripts/check.py`, la misma orden que corre cada persona en su máquina |
-| [`seguridad.yml`](.github/workflows/seguridad.yml) | Secretos en todo el historial de git (gitleaks); vulnerabilidades y licencias de las dependencias de cada `uv.lock` (osv-scanner); fallos de seguridad en el código (Semgrep); y los *workflows*: que estén bien escritos (actionlint) y que sean seguros (zizmor) | Nada. Si tiene *workflows* también en otra carpeta, la entrada `carpetas` |
+| [`seguridad.yml`](.github/workflows/seguridad.yml) | Secretos en todo el historial de git (gitleaks); vulnerabilidades y licencias de las dependencias de cada `uv.lock` (osv-scanner); fallos de seguridad en el código (Semgrep); y los *workflows*: que estén bien escritos (actionlint), que sean seguros (zizmor) y, si las Actions tienen su lock, que diga la verdad ([detalle](#el-lock-de-las-actions)) | Nada. Si tiene *workflows* también en otra carpeta, la entrada `carpetas` |
 | [`imagen.yml`](.github/workflows/imagen.yml) | Que la imagen de contenedor se construye, con las comprobaciones de Docker; que hace lo que debe; y que el PR no le trae una vulnerabilidad que ya tiene arreglo (osv-scanner). En x64 y en arm64. No la publica | Un `Dockerfile` y, a su lado, `scripts/probar-imagen.sh`: recibe el nombre de la imagen y la etapa, y falla si algo no va. Si no están en la raíz, la entrada `carpeta`; si no se quiere la última etapa, `etapa` |
 | [`publicar.yml`](.github/workflows/publicar.yml) | Lo mismo que `imagen.yml`, en un commit que ya está en `main`; y si todo va bien, publica esa imagen en GHCR, con su SBOM y su *provenance*, y borra las viejas ([detalle](#publicar-la-imagen)) | Lo mismo que `imagen.yml`, y permiso para escribir paquetes. Si publica más de una imagen, la entrada `nombre` |
 | [`puertas.yml`](.github/workflows/puertas.yml) | Que el PR cumple las reglas del repo: título, rama, crédito a una IA, *changelog*, versión que publica, edad de las imágenes nuevas y *checks* obligatorios ([detalle](acciones/puertas/puertas.py)) | `.github/puertas.toml`; opcionales, `CHANGELOG.md` y `.github/rulesets/main.json` |
@@ -214,6 +214,28 @@ arm64. Es la misma que se acaba de probar: no se construye otra vez.
   otro que cambia los *workflows*. Esa versión se queda sin salir. En otro PR, su sección pasa a
   llamarse como la siguiente.
 
+## El lock de las Actions
+
+Es opcional. Hace con las Actions lo que `uv.lock` con las dependencias:
+`.github/workflows/actions.lock` dice el commit de cada una, y el de las que ella usa por dentro.
+[GitHub lo comprueba al correr](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles),
+y rechaza un commit que no sea del repo y de la versión que dice.
+
+Lo escribe la herramienta oficial, y nunca se edita a mano:
+
+```bash
+gh extension install github/gh-actions-lock
+gh actions-lock --no-narrow
+```
+
+- **Va además del SHA, no en su lugar.** Sin `--no-narrow`, la herramienta cambia cada SHA por su
+  etiqueta. Es lo que recomienda GitHub, pero aquí la CI no lo deja pasar: el porqué, en la
+  [decisión 0008](docs/decisiones/0008-el-lock-de-las-actions.md).
+- **Si el repo lo tiene, `seguridad.yml` lo comprueba.** Hace falta: con un lock mal escrito, GitHub
+  corre los *workflows* sin él y no avisa.
+- **Dependabot lo actualiza** en el mismo PR en que sube una Action. Si se cambia un `uses:` a mano,
+  se rehace con la misma orden.
+
 ## Excepciones
 
 Van en el repo que las necesita, y siempre con su motivo: sin él, la CI falla.
@@ -259,8 +281,9 @@ Lo que Semgrep se salta (pruebas, dependencias copiadas…) se cambia con un
 - **Los escáneres corren encerrados**: el código, de solo lectura; sin permisos de
   sistema; y sin red, salvo dos: zizmor, que pregunta a GitHub por las Actions, y
   osv-scanner, que cuando pregunta no ve ni el código ni la imagen, solo la lista de
-  paquetes ([decisión 0003](docs/decisiones/0003-escaneres-encerrados.md)).
-- **Todo fijado**: las Actions, por SHA; las imágenes, por versión y *digest*; las
+  paquetes ([decisión 0003](docs/decisiones/0003-escaneres-encerrados.md)). El lock de las Actions
+  lo mira la Action de GitHub, que corre fuera del contenedor, con un token de solo lectura.
+- **Todo fijado**: las Actions, por SHA y en su lock; las imágenes, por versión y *digest*; las
   dependencias, en `uv.lock`; las reglas de Semgrep, por commit
   ([decisión 0004](docs/decisiones/0004-osv-scanner-y-semgrep.md)). Lo sube Dependabot,
   con siete días de espera.

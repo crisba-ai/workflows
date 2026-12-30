@@ -32,6 +32,9 @@ de Actions y lo demás de *Settings* están en `scripts/github-configurar.sh`;
   propósito que tiene que encontrar.
 - **Acciones y *workflows* de este repo**, con `$/ruta`: apunta siempre a este mismo
   commit, también cuando llama otro repo. Con `./ruta` se buscaría en el repo que llama.
+- **Una Action de fuera**, por SHA y con su versión en el comentario. Al añadirla, quitarla o
+  cambiarla a mano se rehace el lock, con `gh actions-lock --no-narrow`
+  ([detalle](README.md#el-lock-de-las-actions)). Dependabot lo hace solo.
 
 ## Subir una herramienta
 
